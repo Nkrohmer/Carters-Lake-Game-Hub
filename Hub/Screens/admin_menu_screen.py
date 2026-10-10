@@ -105,14 +105,16 @@ class AdminMenuScreen(Screen):
         )
 
     def open_analytics(self, button):
-
+        
+        self.manager.transition.direction = "left"
         self.manager.current = "analytics"
 
     def open_settings(self, button):
 
+        self.manager.transition.direction = "left"
         self.manager.current = "settings"
 
     def go_back(self, button):
 
-        self.manager.transition.direction = "left"
+        self.manager.transition.direction = "right"
         self.manager.current = "home"

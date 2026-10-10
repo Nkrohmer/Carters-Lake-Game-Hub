@@ -1117,4 +1117,5 @@ class AnalyticsScreen(Screen):
 
     def go_back(self, button):
 
+        self.manager.transition.direction = "right"
         self.manager.current = "admin"
