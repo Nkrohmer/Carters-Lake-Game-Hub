@@ -60,11 +60,10 @@ def load_games():
             ) as file:
                 game_info = json.load(file)
 
-            # These fields are required for a game to be usable.
+            # These fields are the minimum requirements in "game.json" for a game to show in the laumcher.
             required_fields = [
                 "name",
-                "executable",
-                "thumbnail"
+                "executable"
             ]
 
             missing_fields = []

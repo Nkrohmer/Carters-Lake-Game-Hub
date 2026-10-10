@@ -114,4 +114,5 @@ class AdminMenuScreen(Screen):
 
     def go_back(self, button):
 
+        self.manager.transition.direction = "left"
         self.manager.current = "home"

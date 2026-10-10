@@ -317,4 +317,5 @@ class GameDetailsScreen(Screen):
         Window.show()
         Window.raise_window()
 
+        self.manager.transition.direction = "right"
         self.manager.current = "home"
