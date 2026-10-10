@@ -8,6 +8,7 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
+from kivy.app import App
 
 
 class AdminMenuScreen(Screen):
@@ -26,7 +27,7 @@ class AdminMenuScreen(Screen):
             size_hint_y=None,
             height=55,
         )
-        
+
         # Page title.
         title = Label(
             text="Ranger / Admin Panel",
@@ -96,6 +97,20 @@ class AdminMenuScreen(Screen):
             options_layout
         )
 
+        exit_button = Button(
+            text="Close Launcher",
+            size_hint=(None, None),
+            size=(150, 50),
+            font_size=20,
+            pos_hint={"center_x": 0.5, "center_y": 0.5}
+        )
+                
+        exit_button.bind(
+            on_release=lambda button: App.get_running_app().stop()
+        )
+        
+        main_layout.add_widget(exit_button)
+        
         self.add_widget(
             main_layout
         )
