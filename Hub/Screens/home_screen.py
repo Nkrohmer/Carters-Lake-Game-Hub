@@ -8,6 +8,7 @@ import os
 from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
+from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.label import Label
 from kivy.uix.button import Button
@@ -28,17 +29,15 @@ class HomeScreen(Screen):
         )
 
         # Top bar keeps Admin access separate from the games.
-        top_bar = BoxLayout(
-            orientation="horizontal",
+        top_bar = FloatLayout(
             size_hint_y=None,
             height=55,
-            spacing=10
         )
 
         title = Label(
             text="Carters Lake Game Hub",
             font_size=32,
-            halign="left"
+            pos_hint={"center_x": 0.5, "center_y": 0.5}
         )
 
         top_bar.add_widget(title)
@@ -46,8 +45,9 @@ class HomeScreen(Screen):
         admin_button = Button(
             text="Ranger / Admin",
             size_hint=(None, None),
-            size=(190, 50),
-            font_size=18
+            size=(150, 50),
+            font_size=20,
+            pos_hint={"right": 1, "center_y": 0.5}
         )
 
         admin_button.bind(

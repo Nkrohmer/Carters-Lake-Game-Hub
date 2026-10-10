@@ -5,6 +5,7 @@
 
 from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 
@@ -16,27 +17,39 @@ class AdminMenuScreen(Screen):
 
         main_layout = BoxLayout(
             orientation="vertical",
-            padding=40,
-            spacing=25
+            padding=20,
+            spacing=10
         )
 
+        # Top bar for back button and title
+        top_bar = FloatLayout(
+            size_hint_y=None,
+            height=55,
+        )
+        
         # Page title.
         title = Label(
-            text="Ranger / Admin",
-            font_size=36,
-            size_hint_y=None,
-            height=70
+            text="Ranger / Admin Panel",
+            font_size=32,
+            pos_hint={"center_x": 0.5, "center_y": 0.5}
         )
 
-        subtitle = Label(
-            text="Choose an administrative option",
-            font_size=20,
-            size_hint_y=None,
-            height=45
+        top_bar.add_widget(title)
+
+        back_button = Button(
+                    text="< Back",
+                    size_hint=(None, None),
+                    size=(150, 50),
+                    font_size=20,
+                    pos_hint={"left": 0, "center_y": 0.5}
+                )
+        
+        back_button.bind(
+            on_release=self.go_back
         )
 
-        main_layout.add_widget(title)
-        main_layout.add_widget(subtitle)
+        top_bar.add_widget(back_button)
+        main_layout.add_widget(top_bar)
 
         # Large buttons make the menu easier to use on the kiosk.
         options_layout = BoxLayout(
@@ -81,23 +94,6 @@ class AdminMenuScreen(Screen):
 
         main_layout.add_widget(
             options_layout
-        )
-
-        # Returns the Ranger to the visitor Game Library.
-        back_button = Button(
-            text="< Back to Game Library",
-            size_hint=(0.4, None),
-            height=55,
-            pos_hint={"center_x": 0.5},
-            font_size=18
-        )
-
-        back_button.bind(
-            on_release=self.go_back
-        )
-
-        main_layout.add_widget(
-            back_button
         )
 
         self.add_widget(
