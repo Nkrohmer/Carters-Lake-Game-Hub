@@ -1,0 +1,17 @@
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+
+# Game builds are large; share them outside git.
+# Keep only each game's manifest and images (game.json, .jpg, .png, .gif).
+/Games/**
+!/Games/**/
+!/Games/**/game.json
+!/Games/**/*.jpg
+!/Games/**/*.jpeg
+!/Games/**/*.png
+!/Games/**/*.gif
+
+# Live analytics written by the app at runtime
+/Hub/data/
