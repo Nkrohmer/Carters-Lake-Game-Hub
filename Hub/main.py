@@ -5,7 +5,7 @@
 
 # Set windows to borderless to prevent minimizing/closing the hub
 from kivy.config import Config
-Config.set("graphics", "fullscreen", "1")
+Config.set("graphics", "fullscreen", "auto")
 
 from kivy.app import App
 from kivy.uix.screenmanager import ScreenManager

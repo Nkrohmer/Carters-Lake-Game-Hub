@@ -178,6 +178,7 @@ class GameDetailsScreen(Screen):
 
     def go_back(self, button):
 
+        self.manager.transition.direction = "right"
         self.manager.current = "home"
 
     def play_game(self, button):
@@ -317,5 +318,4 @@ class GameDetailsScreen(Screen):
         Window.show()
         Window.raise_window()
 
-        self.manager.transition.direction = "right"
         self.manager.current = "home"
