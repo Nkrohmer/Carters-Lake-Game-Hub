@@ -29,7 +29,7 @@ class GameDetailsScreen(Screen):
 
         main_layout = BoxLayout(
             orientation="vertical",
-            padding=25,
+            padding=20,
             spacing=10
         )
 
@@ -43,7 +43,7 @@ class GameDetailsScreen(Screen):
         back_button = Button(
             text="< Back",
             size_hint=(None, None),
-            size=(150, 55),
+            size=(150, 50),
             font_size=20
         )
 

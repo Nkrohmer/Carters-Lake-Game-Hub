@@ -47,8 +47,8 @@ class AnalyticsScreen(Screen):
         back_button = Button(
             text="< Back",
             size_hint=(None, None),
-            size=(140, 50),
-            font_size=18
+            size=(150, 50),
+            font_size=20
         )
 
         back_button.bind(
@@ -58,8 +58,8 @@ class AnalyticsScreen(Screen):
         refresh_button = Button(
             text="Refresh",
             size_hint=(None, None),
-            size=(140, 50),
-            font_size=18
+            size=(150, 50),
+            font_size=20
         )
 
         refresh_button.bind(
