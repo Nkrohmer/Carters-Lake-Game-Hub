@@ -1,0 +1,50 @@
+# ============================================================
+# CARTERS LAKE GAME HUB
+# Starts the Kivy application and manages the main screens.
+# ============================================================
+
+from kivy.app import App
+from kivy.uix.screenmanager import ScreenManager
+
+from Screens.home_screen import HomeScreen
+from Screens.game_details_screen import GameDetailsScreen
+from Screens.admin_menu_screen import AdminMenuScreen
+from Screens.analytics_screen import AnalyticsScreen
+from Screens.settings_screen import SettingsScreen
+
+
+class CartersLakeApp(App):
+
+    def build(self):
+
+        # ScreenManager controls which page is currently shown.
+        screen_manager = ScreenManager()
+
+        screen_manager.add_widget(
+            HomeScreen(name="home")
+        )
+
+        screen_manager.add_widget(
+            GameDetailsScreen(name="details")
+        )
+
+        screen_manager.add_widget(
+            AdminMenuScreen(name="admin")
+        )
+
+        screen_manager.add_widget(
+            AnalyticsScreen(name="analytics")
+        )
+
+        screen_manager.add_widget(
+            SettingsScreen(name="settings")
+        )
+
+        # Visitors start at the main Game Library.
+        screen_manager.current = "home"
+
+        return screen_manager
+
+
+if __name__ == "__main__":
+    CartersLakeApp().run()
