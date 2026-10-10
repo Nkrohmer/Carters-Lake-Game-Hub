@@ -186,4 +186,5 @@ class HomeScreen(Screen):
     def open_admin(self, button):
 
         # Authentication will eventually protect this screen.
+        self.manager.transition.direction = "left"
         self.manager.current = "admin"
