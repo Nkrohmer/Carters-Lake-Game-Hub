@@ -21,14 +21,19 @@ from kivy.uix.image import Image
 
 from game_loader import load_games
 
-HUB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PASSWORD_FILE = os.path.join(HUB_DIR, "admin_panel_password.txt")
-LOCKOUT_FILE = os.path.join(HUB_DIR, "data", "admin_lockout.json")
+HUB_DIR = os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))
+)
+PASSWORD_FILE = os.path.join(
+    HUB_DIR, "admin_panel_password.txt"
+)
+LOCKOUT_FILE = os.path.join(
+    HUB_DIR, "data", "admin_lockout.json"
+)
 
 MAX_ATTEMPTS = 3
 LOCKOUT_SECONDS = 5 * 60
 
-# On-screen keyboard layout (shifted symbols are mapped below).
 KEY_ROWS = [
     list("1234567890"),
     list("qwertyuiop"),
@@ -36,23 +41,28 @@ KEY_ROWS = [
     list("zxcvbnm.-_"),
 ]
 
-SHIFT_MAP = {c: c.upper() for c in "qwertyuiopasdfghjklzxcvbnm"}
-SHIFT_MAP.update(dict(zip("1234567890-.", "!@#$%^&*()_,")))
-UNSHIFT_MAP = {v: k for k, v in SHIFT_MAP.items()}
+SHIFT_MAP = {
+    c: c.upper()
+    for c in "qwertyuiopasdfghjklzxcvbnm"
+}
+SHIFT_MAP.update(
+    dict(zip("1234567890-.", "!@#$%^&*()_,"))
+)
+UNSHIFT_MAP = {
+    v: k for k, v in SHIFT_MAP.items()
+}
 
 
 class HomeScreen(Screen):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
         main_layout = BoxLayout(
             orientation="vertical",
             padding=20,
-            spacing=10
+            spacing=10,
         )
 
-        # Top bar keeps Admin access separate from the games.
         top_bar = FloatLayout(
             size_hint_y=None,
             height=55,
@@ -61,9 +71,11 @@ class HomeScreen(Screen):
         title = Label(
             text="Carters Lake Game Hub",
             font_size=32,
-            pos_hint={"center_x": 0.5, "center_y": 0.5}
+            pos_hint={
+                "center_x": 0.5,
+                "center_y": 0.5,
+            },
         )
-
         top_bar.add_widget(title)
 
         admin_button = Button(
@@ -71,12 +83,12 @@ class HomeScreen(Screen):
             size_hint=(None, None),
             size=(150, 50),
             font_size=20,
-            pos_hint={"right": 1, "center_y": 0.5}
+            pos_hint={
+                "right": 1,
+                "center_y": 0.5,
+            },
         )
-
-        admin_button.bind(
-            on_release=self.open_admin
-        )
+        admin_button.bind(on_release=self.open_admin)
 
         top_bar.add_widget(admin_button)
         main_layout.add_widget(top_bar)
@@ -85,131 +97,103 @@ class HomeScreen(Screen):
             text="Choose a Game",
             font_size=20,
             size_hint_y=None,
-            height=35
+            height=35,
         )
-
         main_layout.add_widget(subtitle)
 
-        # Games use two columns with fixed-height rows.
-        # Extra rows can be reached by scrolling.
         self.game_grid = GridLayout(
             cols=2,
             spacing=20,
             padding=10,
             size_hint_y=None,
             row_default_height=300,
-            row_force_default=True
+            row_force_default=True,
         )
-
         self.game_grid.bind(
             minimum_height=self.game_grid.setter("height")
         )
 
         game_scroll = ScrollView(
             do_scroll_x=False,
-            do_scroll_y=True
+            do_scroll_y=True,
         )
-
-        game_scroll.add_widget(
-            self.game_grid
-        )
-
-        main_layout.add_widget(
-            game_scroll
-        )
+        game_scroll.add_widget(self.game_grid)
+        main_layout.add_widget(game_scroll)
 
         self.create_game_cards()
-
         self.add_widget(main_layout)
 
     def create_game_cards(self):
-
+        # Remove old cards before rebuilding after Ranger changes.
+        self.game_grid.clear_widgets()
         games = load_games()
 
-        # Build one card for every game found by game_loader.py.
-        for game_info in games:
+        if not games:
+            self.game_grid.add_widget(
+                Label(
+                    text="No installed games are currently shown."
+                )
+            )
 
+        for game_info in games:
             game_card = BoxLayout(
                 orientation="vertical",
                 size_hint_y=None,
                 height=300,
-                spacing=5
+                spacing=5,
             )
 
             thumbnail_path = game_info.get(
-                "thumbnail_path",
-                ""
+                "thumbnail_path", ""
             )
 
             if os.path.isfile(thumbnail_path):
-
                 print(
                     "Displaying thumbnail:",
-                    thumbnail_path
+                    thumbnail_path,
                 )
 
                 game_image = Image(
                     source=thumbnail_path,
-                    fit_mode="contain"
+                    fit_mode="contain",
                 )
 
             else:
-
                 print(
                     "Thumbnail not found:",
-                    thumbnail_path
+                    thumbnail_path,
                 )
 
-                # Keep the card usable even if its image is missing.
-                game_image = Label(
-                    text="No Thumbnail"
-                )
+                game_image = Label(text="No Thumbnail")
 
             game_button = Button(
                 text=game_info.get(
-                    "name",
-                    "Unknown Game"
+                    "name", "Unknown Game"
                 ),
                 size_hint_y=None,
                 height=65,
-                font_size=20
+                font_size=20,
             )
 
-            # Save this game's information with its own button.
             game_button.bind(
-                on_release=lambda button,
-                game=game_info:
+                on_release=lambda button, game=game_info:
                 self.open_game(game)
             )
 
-            game_card.add_widget(
-                game_image
-            )
+            game_card.add_widget(game_image)
+            game_card.add_widget(game_button)
+            self.game_grid.add_widget(game_card)
 
-            game_card.add_widget(
-                game_button
-            )
-
-            self.game_grid.add_widget(
-                game_card
-            )
+    def on_pre_enter(self, *args):
+        # Also pick up changes whenever the visitor returns Home.
+        self.create_game_cards()
 
     def open_game(self, game_info):
-
-        # Reuse the same Details screen for whichever game was selected.
-        details_screen = self.manager.get_screen(
-            "details"
-        )
-
-        details_screen.show_game(
-            game_info
-        )
-
+        details_screen = self.manager.get_screen("details")
+        details_screen.show_game(game_info)
         self.manager.current = "details"
 
     def open_admin(self, button):
-
-        # Ask for the admin password on an on-screen keyboard (touchscreen only).
         self.shift_on = False
         self.entry = ""
         self.key_buttons = []
@@ -217,21 +201,21 @@ class HomeScreen(Screen):
         content = BoxLayout(
             orientation="vertical",
             padding=10,
-            spacing=8
+            spacing=8,
         )
 
         self.password_display = Label(
             text="",
             font_size=32,
             size_hint_y=None,
-            height=55
+            height=55,
         )
 
         self.status_label = Label(
             text="Enter admin password",
             font_size=20,
             size_hint_y=None,
-            height=35
+            height=35,
         )
 
         content.add_widget(self.status_label)
@@ -239,22 +223,20 @@ class HomeScreen(Screen):
 
         keyboard = BoxLayout(
             orientation="vertical",
-            spacing=5
+            spacing=5,
         )
 
         for row_keys in KEY_ROWS:
-
             row = BoxLayout(spacing=5)
 
             for key in row_keys:
-
                 key_button = Button(
                     text=key,
-                    font_size=24
+                    font_size=24,
                 )
-
                 key_button.bind(
-                    on_release=lambda b: self.type_key(b.text)
+                    on_release=lambda b:
+                    self.type_key(b.text)
                 )
 
                 self.key_buttons.append(key_button)
@@ -262,39 +244,73 @@ class HomeScreen(Screen):
 
             keyboard.add_widget(row)
 
-        # Control row: Shift, Space, Backspace, Clear.
         control_row = BoxLayout(spacing=5)
 
-        shift_button = Button(text="Shift", font_size=22)
-        shift_button.bind(on_release=lambda b: self.toggle_shift())
+        shift_button = Button(
+            text="Shift",
+            font_size=22,
+        )
+        shift_button.bind(
+            on_release=lambda b: self.toggle_shift()
+        )
 
-        space_button = Button(text="Space", font_size=22, size_hint_x=2)
-        space_button.bind(on_release=lambda b: self.type_key(" "))
+        space_button = Button(
+            text="Space",
+            font_size=22,
+            size_hint_x=2,
+        )
+        space_button.bind(
+            on_release=lambda b: self.type_key(" ")
+        )
 
-        back_button = Button(text="Del", font_size=22)
-        back_button.bind(on_release=lambda b: self.backspace())
+        back_button = Button(
+            text="Del",
+            font_size=22,
+        )
+        back_button.bind(
+            on_release=lambda b: self.backspace()
+        )
 
-        clear_button = Button(text="Clear", font_size=22)
-        clear_button.bind(on_release=lambda b: self.clear_entry())
+        clear_button = Button(
+            text="Clear",
+            font_size=22,
+        )
+        clear_button.bind(
+            on_release=lambda b: self.clear_entry()
+        )
 
-        for widget in (shift_button, space_button, back_button, clear_button):
+        for widget in (
+            shift_button,
+            space_button,
+            back_button,
+            clear_button,
+        ):
             control_row.add_widget(widget)
 
         keyboard.add_widget(control_row)
         content.add_widget(keyboard)
 
-        # Action row: Cancel / Submit.
         action_row = BoxLayout(
             size_hint_y=None,
             height=60,
-            spacing=10
+            spacing=10,
         )
 
-        cancel_button = Button(text="Cancel", font_size=22)
-        cancel_button.bind(on_release=lambda b: self.close_admin_popup())
+        cancel_button = Button(
+            text="Cancel",
+            font_size=22,
+        )
+        cancel_button.bind(
+            on_release=lambda b: self.close_admin_popup()
+        )
 
-        self.submit_button = Button(text="Submit", font_size=22)
-        self.submit_button.bind(on_release=lambda b: self.submit_password())
+        self.submit_button = Button(
+            text="Submit",
+            font_size=22,
+        )
+        self.submit_button.bind(
+            on_release=lambda b: self.submit_password()
+        )
 
         action_row.add_widget(cancel_button)
         action_row.add_widget(self.submit_button)
@@ -304,7 +320,7 @@ class HomeScreen(Screen):
             title="Ranger / Admin Login",
             content=content,
             size_hint=(0.95, 0.9),
-            auto_dismiss=False
+            auto_dismiss=False,
         )
 
         self.admin_popup.open()
@@ -313,7 +329,6 @@ class HomeScreen(Screen):
     # ---------- On-screen keyboard helpers ----------
 
     def type_key(self, char):
-
         if self.is_locked_out() or len(self.entry) >= 64:
             return
 
@@ -321,28 +336,30 @@ class HomeScreen(Screen):
         self.password_display.text = "*" * len(self.entry)
 
     def backspace(self):
-
         self.entry = self.entry[:-1]
         self.password_display.text = "*" * len(self.entry)
 
     def clear_entry(self):
-
         self.entry = ""
         self.password_display.text = ""
 
     def toggle_shift(self):
-
         self.shift_on = not self.shift_on
 
         for key_button in self.key_buttons:
             key_button.text = (
-                SHIFT_MAP.get(key_button.text, key_button.text)
+                SHIFT_MAP.get(
+                    key_button.text,
+                    key_button.text,
+                )
                 if self.shift_on
-                else UNSHIFT_MAP.get(key_button.text, key_button.text)
+                else UNSHIFT_MAP.get(
+                    key_button.text,
+                    key_button.text,
+                )
             )
 
     def close_admin_popup(self):
-
         Clock.unschedule(self.update_lockout_countdown)
         self.entry = ""
         self.admin_popup.dismiss()
@@ -350,7 +367,6 @@ class HomeScreen(Screen):
     # ---------- Password check and lockout ----------
 
     def submit_password(self):
-
         if self.is_locked_out():
             return
 
@@ -363,7 +379,7 @@ class HomeScreen(Screen):
 
         if hmac.compare_digest(
             self.entry.encode("utf-8"),
-            password.encode("utf-8")
+            password.encode("utf-8"),
         ):
             self.save_lockout_state(0, 0)
             self.close_admin_popup()
@@ -371,15 +387,16 @@ class HomeScreen(Screen):
             self.manager.current = "admin"
             return
 
-        # Wrong password: count the attempt, lock out on the third miss.
-        
-        
+        # Preserve the existing wrong-password behavior.
         failed, _ = self.load_lockout_state()
         failed += 1
         self.clear_entry()
 
         if failed >= MAX_ATTEMPTS:
-            self.save_lockout_state(0, time.time() + LOCKOUT_SECONDS)
+            self.save_lockout_state(
+                0,
+                time.time() + LOCKOUT_SECONDS,
+            )
             self.refresh_lockout_state()
         else:
             self.save_lockout_state(failed, 0)
@@ -387,56 +404,82 @@ class HomeScreen(Screen):
             self.close_admin_popup()
 
     def read_password(self):
-
-        # Fail closed: a missing or empty file means nobody gets in.
+        # A missing or empty password file prevents access.
         try:
-            with open(PASSWORD_FILE, "r", encoding="utf-8") as file:
+            with open(
+                PASSWORD_FILE,
+                "r",
+                encoding="utf-8",
+            ) as file:
                 password = file.read().strip("\r\n")
+
         except OSError:
             return None
 
         return password or None
 
     def load_lockout_state(self):
-
         try:
-            with open(LOCKOUT_FILE, "r", encoding="utf-8") as file:
+            with open(
+                LOCKOUT_FILE,
+                "r",
+                encoding="utf-8",
+            ) as file:
                 state = json.load(file)
-            return int(state["failed"]), float(state["locked_until"])
+
+            return (
+                int(state["failed"]),
+                float(state["locked_until"]),
+            )
+
         except (OSError, ValueError, KeyError, TypeError):
             return 0, 0
 
     def save_lockout_state(self, failed, locked_until):
-
-        # Saved to disk so restarting the app does not reset the timeout.
+        # Persist the timeout so restarting does not reset it.
         try:
-            os.makedirs(os.path.dirname(LOCKOUT_FILE), exist_ok=True)
-            with open(LOCKOUT_FILE, "w", encoding="utf-8") as file:
+            os.makedirs(
+                os.path.dirname(LOCKOUT_FILE),
+                exist_ok=True,
+            )
+
+            with open(
+                LOCKOUT_FILE,
+                "w",
+                encoding="utf-8",
+            ) as file:
                 json.dump(
-                    {"failed": failed, "locked_until": locked_until},
-                    file
+                    {
+                        "failed": failed,
+                        "locked_until": locked_until,
+                    },
+                    file,
                 )
+
         except OSError as error:
-            print("Could not save lockout state:", error)
+            print(
+                "Could not save lockout state:",
+                error,
+            )
 
     def is_locked_out(self):
-
         _, locked_until = self.load_lockout_state()
         return time.time() < locked_until
 
     def refresh_lockout_state(self):
-
         Clock.unschedule(self.update_lockout_countdown)
 
         if self.is_locked_out():
             self.submit_button.disabled = True
-            Clock.schedule_interval(self.update_lockout_countdown, 1)
+            Clock.schedule_interval(
+                self.update_lockout_countdown,
+                1,
+            )
             self.update_lockout_countdown(0)
         else:
             self.submit_button.disabled = False
 
     def update_lockout_countdown(self, dt):
-
         _, locked_until = self.load_lockout_state()
         remaining = int(locked_until - time.time())
 
@@ -447,6 +490,8 @@ class HomeScreen(Screen):
             return False
 
         minutes, seconds = divmod(remaining, 60)
+
         self.status_label.text = (
-            f"Too many attempts. Try again in {minutes}:{seconds:02d}"
+            f"Too many attempts. Try again in "
+            f"{minutes}:{seconds:02d}"
         )

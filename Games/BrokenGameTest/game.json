@@ -2,5 +2,6 @@
     "name": "Broken Test Game",
     "description": "Testing missing executable.",
     "executable": "test.exe",
-    "thumbnail": "missing.jpg"
+    "thumbnail": "missing.jpg",
+    "order": 0
 }
