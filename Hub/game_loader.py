@@ -1,144 +1,125 @@
-# ============================================================
-# GAME LOADER
-# Finds installed games and reads their game.json files.
-# ============================================================
+"""Read local manifests; Settings also sees hidden and uninstalled games."""
 
-import os
 import json
+from pathlib import Path
+
+GAMES_DIR = Path(__file__).resolve().parent.parent / "Games"
 
 
-def load_games():
+def safe_path(folder, relative):
+    """Keep manifest file paths inside their own game folder."""
+    folder = Path(folder).resolve()
 
-    # Hub/ sits next to the Games/ folder at the project root.
-    hub_folder = os.path.dirname(
-        os.path.abspath(__file__)
-    )
+    if (
+        not isinstance(relative, str)
+        or not relative
+        or Path(relative).is_absolute()
+    ):
+        raise ValueError("Expected a relative file path.")
 
-    base_folder = os.path.dirname(hub_folder)
+    if ".." in Path(relative).parts:
+        raise ValueError("Parent folder paths are not allowed.")
 
-    games_folder = os.path.join(
-        base_folder,
-        "Games"
-    )
+    target = (folder / relative).resolve()
 
+    if not target.is_relative_to(folder) or target == folder:
+        raise ValueError("File must stay inside its game folder.")
+
+    return target
+
+
+def game_folder(folder):
+    """Only manage game folders directly inside the project's Games folder."""
+    folder = Path(folder).resolve()
+
+    if folder.parent != GAMES_DIR.resolve() or not folder.is_dir():
+        raise ValueError("Select a game folder directly inside Games.")
+
+    return folder
+
+
+def load_games(include_hidden=False, require_executable=True):
     games = []
 
-    if not os.path.isdir(games_folder):
-        print("Games folder not found.")
+    if not GAMES_DIR.is_dir():
         return games
 
-    # Search each folder for a game.json file.
-    for folder_name in os.listdir(games_folder):
+    folders = sorted(
+        GAMES_DIR.iterdir(),
+        key=lambda path: (path.name.casefold(), path.name),
+    )
 
-        game_folder = os.path.join(
-            games_folder,
-            folder_name
-        )
-
-        if not os.path.isdir(game_folder):
-            continue
-
-        json_path = os.path.join(
-            game_folder,
-            "game.json"
-        )
-
-        if not os.path.isfile(json_path):
-            print(
-                "Skipping",
-                folder_name,
-                "- game.json not found."
-            )
-            continue
-
+    for folder in folders:
         try:
-            # Load the game's information from its manifest.
-            with open(
-                json_path,
-                "r",
+            folder = game_folder(folder)
+
+            with safe_path(folder, "game.json").open(
                 encoding="utf-8"
             ) as file:
-                game_info = json.load(file)
+                info = json.load(file)
 
-            # These fields are the minimum requirements in "game.json" for a game to show in the laumcher.
-            required_fields = [
-                "name",
-                "executable"
-            ]
-
-            missing_fields = []
-
-            for field in required_fields:
-                if not game_info.get(field):
-                    missing_fields.append(field)
-
-            if missing_fields:
-                print(
-                    "Skipping",
-                    folder_name,
-                    "- missing required field(s):",
-                    ", ".join(missing_fields)
-                )
+            if (
+                not isinstance(info, dict)
+                or not isinstance(info.get("name"), str)
+                or not info["name"].strip()
+            ):
                 continue
 
-            # Make sure the actual game executable is installed.
-            executable_name = game_info.get(
-                "executable",
-                ""
-            )
-
-            executable_path = os.path.join(
-                game_folder,
-                executable_name
-            )
-
-            if not os.path.isfile(executable_path):
-                print(
-                    "Skipping",
-                    folder_name,
-                    "- executable not found:",
-                    executable_name
-                )
+            if not isinstance(info.get("description", ""), str):
                 continue
 
-            # Save paths that the other screens will need.
-            game_info["folder"] = game_folder
-
-            thumbnail_name = game_info.get(
-                "thumbnail",
-                ""
+            executable = safe_path(
+                folder,
+                info.get("executable", ""),
             )
 
-            game_info["thumbnail_path"] = os.path.join(
-                game_folder,
-                thumbnail_name
-            )
+            # Home still requires a real executable.
+            # Settings can manage games whose builds are not installed yet.
+            if require_executable and not executable.is_file():
+                continue
 
-            # Use a separate Details image when provided.
-            # Otherwise, use the normal thumbnail.
-            details_image_name = game_info.get(
-                "details_image",
-                ""
-            )
+            if not include_hidden and info.get("hidden") is True:
+                continue
 
-            if details_image_name:
-                game_info["details_image_path"] = os.path.join(
-                    game_folder,
-                    details_image_name
+            info["folder"] = str(folder)
+            info["installed"] = executable.is_file()
+
+            for key in ("thumbnail", "details_image"):
+                relative = info.get(key)
+
+                # A missing Details image falls back to the thumbnail.
+                if not relative and key == "details_image":
+                    relative = info.get("thumbnail")
+
+                info[key + "_path"] = (
+                    str(safe_path(folder, relative))
+                    if relative
+                    else ""
                 )
-            else:
-                game_info["details_image_path"] = (
-                    game_info["thumbnail_path"]
-                )
 
-            games.append(game_info)
+            games.append(info)
 
-        # A broken game should not stop the rest of the Hub.
-        except Exception as error:
-            print(
-                "Could not load:",
-                folder_name,
-                error
-            )
+        except (OSError, ValueError, TypeError):
+            # One damaged manifest must not stop the library.
+            print("Skipping invalid game folder:", folder.name)
 
-    return games
+    def order(game):
+        value = game.get("order")
+
+        # Games without saved positions go after ordered games.
+        # Folder names break ties so restarting keeps the same order.
+        position = (
+            value
+            if type(value) is int and value >= 0
+            else float("inf")
+        )
+
+        folder_name = Path(game["folder"]).name
+
+        return (
+            position,
+            folder_name.casefold(),
+            folder_name,
+        )
+
+    return sorted(games, key=order)

@@ -1,10 +1,11 @@
 {
-  "name": "Drawing The Night Sky",
-  "description": "Trace real constellations against a starry sky and learn the stories behind them.",
-  "executable": "Build/DrawingTheNightSky.exe",
-  "thumbnail": "Media/preview.png",
-  "displayName": "Drawing The Night Sky",
-  "exePath": "Build/DrawingTheNightSky.exe",
-  "needsExitOverlay": false,
-  "needsDirectionalControls": false
+    "name": "Drawing The Night Sky",
+    "description": "Trace real constellations against a starry sky and learn the stories behind them.",
+    "executable": "Build/DrawingTheNightSky.exe",
+    "thumbnail": "Media/preview.png",
+    "displayName": "Drawing The Night Sky",
+    "exePath": "Build/DrawingTheNightSky.exe",
+    "needsExitOverlay": false,
+    "needsDirectionalControls": false,
+    "order": 3
 }
