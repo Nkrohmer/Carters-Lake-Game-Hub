@@ -1,12 +1,15 @@
-"""Directory selection and password forms for Ranger Settings."""
+"""Directory settings, library health, and Ranger password changes."""
 
+from kivy.clock import Clock
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.filechooser import FileChooserListView
 from kivy.uix.label import Label
 from kivy.uix.popup import Popup
+from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 
+from library_health import inspect_library, format_report
 from hub_config import (
     DEFAULT_GAMES_DIR,
     get_games_directory,
@@ -32,8 +35,8 @@ def wrapped_label(text, height=65):
 class KioskControlsPopup(Popup):
     def __init__(self, owner, **kwargs):
         super().__init__(
-            title="Directory and Password",
-            size_hint=(0.95, 0.8),
+            title="Directory, Library Health, and Password",
+            size_hint=(0.95, 0.95),
             auto_dismiss=False,
             **kwargs,
         )
@@ -69,13 +72,11 @@ class KioskControlsPopup(Popup):
             spacing=10,
         )
 
-        actions = (
+        for title, action in (
             ("Browse", self.browse),
             ("Apply Directory", self.apply_directory),
             ("Reset to Default", self.reset_directory),
-        )
-
-        for title, action in actions:
+        ):
             button = Button(text=title)
             button.bind(on_release=action)
             buttons.add_widget(button)
@@ -84,6 +85,38 @@ class KioskControlsPopup(Popup):
 
         self.status = wrapped_label("")
         content.add_widget(self.status)
+
+        self.refresh_button = Button(
+            text="Refresh Games / Check Library",
+            size_hint_y=None,
+            height=55,
+        )
+        self.refresh_button.bind(
+            on_release=self.refresh_library
+        )
+        content.add_widget(self.refresh_button)
+
+        health_scroll = ScrollView(do_scroll_x=False)
+
+        self.health = Label(
+            text="",
+            size_hint_y=None,
+            halign="left",
+            valign="top",
+        )
+
+        # Wrap the report and grow its height so it can be scrolled.
+        self.health.bind(
+            width=lambda label, width: setattr(
+                label, "text_size", (width, None)
+            ),
+            texture_size=lambda label, size: setattr(
+                label, "height", max(40, size[1] + 20)
+            ),
+        )
+
+        health_scroll.add_widget(self.health)
+        content.add_widget(health_scroll)
 
         password = Button(
             text="Change Ranger Password",
@@ -103,6 +136,14 @@ class KioskControlsPopup(Popup):
 
         self.content = content
         self.refresh_directory()
+
+        self.bind(
+            on_dismiss=lambda *args:
+            Clock.unschedule(self.perform_refresh)
+        )
+
+        # Run a health check whenever this popup opens.
+        self.refresh_library()
 
     def refresh_directory(self):
         try:
@@ -199,17 +240,65 @@ class KioskControlsPopup(Popup):
             return
 
         self.refresh_directory()
-        self.owner.refresh()
-
-        self.owner.manager.get_screen(
-            "home"
-        ).create_game_cards()
-
-        self.status.text = (
-            "Directory saved. Home refreshed. Games without "
-            "installed executables will not appear."
-        )
         self.owner.status.text = "Games directory updated."
+
+        # Changing the directory also refreshes the library report and Home.
+        self.refresh_library()
+
+    def refresh_library(self, button=None):
+        self.refresh_button.disabled = True
+        self.status.text = "Scanning the saved games directory..."
+
+        # Let Kivy display the status before starting the scan.
+        Clock.unschedule(self.perform_refresh)
+        Clock.schedule_once(self.perform_refresh, 0)
+
+    def perform_refresh(self, dt):
+        try:
+            report = inspect_library()
+            self.health.text = format_report(report)
+
+            # Rescan Ranger game rows and rebuild Home cards.
+            # Newly copied games now appear without restarting.
+            self.owner.refresh()
+            self.owner.manager.get_screen(
+                "home"
+            ).create_game_cards()
+
+            if report["error"]:
+                self.status.text = (
+                    "Library unavailable. See the report below."
+                )
+                return
+
+            count = len(report["entries"])
+
+            issues = sum(
+                bool(entry["issues"])
+                for entry in report["entries"]
+            )
+
+            self.directory.text = (
+                "Current games directory:\n"
+                + report["directory"]
+            )
+
+            self.status.text = (
+                f"Refreshed: {count} game folders; "
+                f"{report['ready']} shown on Home; "
+                f"{issues} folders with issues."
+            )
+
+            self.owner.status.text = self.status.text
+
+        except Exception:
+            self.status.text = (
+                "Refresh failed. Check folder permissions "
+                "and retry after copying finishes."
+            )
+
+        finally:
+            self.refresh_button.disabled = False
 
     def password_form(self, button):
         content = BoxLayout(
@@ -261,7 +350,6 @@ class KioskControlsPopup(Popup):
         )
 
         def clear(*args):
-            # Clear entered passwords when the form closes.
             for field in fields:
                 field.text = ""
 
