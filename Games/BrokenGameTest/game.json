@@ -3,5 +3,6 @@
     "description": "Testing missing executable.",
     "executable": "test.exe",
     "thumbnail": "missing.jpg",
-    "order": 0
+    "order": 0,
+    "hidden": false
 }

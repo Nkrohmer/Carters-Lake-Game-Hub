@@ -1,9 +1,9 @@
-"""Read local manifests; Settings also sees hidden and uninstalled games."""
+"""Read games from the saved directory preference."""
 
 import json
 from pathlib import Path
 
-GAMES_DIR = Path(__file__).resolve().parent.parent / "Games"
+from hub_config import get_games_directory
 
 
 def safe_path(folder, relative):
@@ -29,11 +29,15 @@ def safe_path(folder, relative):
 
 
 def game_folder(folder):
-    """Only manage game folders directly inside the project's Games folder."""
+    """Only manage folders directly inside the selected games directory."""
     folder = Path(folder).resolve()
+    root = get_games_directory().resolve()
 
-    if folder.parent != GAMES_DIR.resolve() or not folder.is_dir():
-        raise ValueError("Select a game folder directly inside Games.")
+    if folder.parent != root or not folder.is_dir():
+        raise ValueError(
+            "Select a game folder directly inside "
+            "the current games directory."
+        )
 
     return folder
 
@@ -41,13 +45,27 @@ def game_folder(folder):
 def load_games(include_hidden=False, require_executable=True):
     games = []
 
-    if not GAMES_DIR.is_dir():
-        return games
+    try:
+        games_directory = get_games_directory()
 
-    folders = sorted(
-        GAMES_DIR.iterdir(),
-        key=lambda path: (path.name.casefold(), path.name),
-    )
+        if not games_directory.is_dir():
+            return games
+
+        folders = sorted(
+            games_directory.iterdir(),
+            key=lambda path: (
+                path.name.casefold(),
+                path.name,
+            ),
+        )
+
+    except (OSError, ValueError):
+        # Keep the app running so Rangers can repair the directory setting.
+        print(
+            "Games directory unavailable. "
+            "Check Ranger Settings."
+        )
+        return games
 
     for folder in folders:
         try:
@@ -73,8 +91,6 @@ def load_games(include_hidden=False, require_executable=True):
                 info.get("executable", ""),
             )
 
-            # Home still requires a real executable.
-            # Settings can manage games whose builds are not installed yet.
             if require_executable and not executable.is_file():
                 continue
 
@@ -87,7 +103,6 @@ def load_games(include_hidden=False, require_executable=True):
             for key in ("thumbnail", "details_image"):
                 relative = info.get(key)
 
-                # A missing Details image falls back to the thumbnail.
                 if not relative and key == "details_image":
                     relative = info.get("thumbnail")
 
@@ -100,14 +115,14 @@ def load_games(include_hidden=False, require_executable=True):
             games.append(info)
 
         except (OSError, ValueError, TypeError):
-            # One damaged manifest must not stop the library.
-            print("Skipping invalid game folder:", folder.name)
+            print(
+                "Skipping invalid game folder:",
+                folder.name,
+            )
 
     def order(game):
         value = game.get("order")
 
-        # Games without saved positions go after ordered games.
-        # Folder names break ties so restarting keeps the same order.
         position = (
             value
             if type(value) is int and value >= 0

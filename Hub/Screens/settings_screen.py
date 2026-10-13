@@ -1,4 +1,4 @@
-"""Offline Ranger game management, reached through the existing admin menu."""
+"""Offline Ranger settings and game management."""
 
 from pathlib import Path
 
@@ -13,6 +13,8 @@ from kivy.uix.filechooser import FileChooserListView
 
 from game_loader import load_games
 from game_management import update_game, set_hidden, save_order
+from Screens.arrange_games import ArrangeGamesPopup
+from Screens.kiosk_controls import KioskControlsPopup
 
 
 class SettingsScreen(Screen):
@@ -25,10 +27,7 @@ class SettingsScreen(Screen):
             spacing=10,
         )
 
-        bar = BoxLayout(
-            size_hint_y=None,
-            height=55,
-        )
+        bar = BoxLayout(size_hint_y=None, height=55)
 
         back = Button(
             text="< Back",
@@ -39,19 +38,13 @@ class SettingsScreen(Screen):
 
         bar.add_widget(back)
         bar.add_widget(
-            Label(
-                text="Ranger Settings",
-                font_size=28,
-            )
+            Label(text="Ranger Settings", font_size=28)
         )
         layout.add_widget(bar)
 
         layout.add_widget(
             Label(
-                text=(
-                    "Hide/show, move, or edit games. "
-                    "Changes save after confirmation."
-                ),
+                text="Manage games, launcher order, and kiosk settings.",
                 size_hint_y=None,
                 height=45,
             )
@@ -95,16 +88,38 @@ class SettingsScreen(Screen):
 
         self.rows.clear_widgets()
 
+        controls = Button(
+            text="Games Directory / Change Password",
+            size_hint_y=None,
+            height=60,
+        )
+        controls.bind(
+            on_release=lambda button:
+            KioskControlsPopup(owner=self).open()
+        )
+        self.rows.add_widget(controls)
+
+        arrange_button = Button(
+            text="Arrange Games - Preview Home Layout",
+            size_hint_y=None,
+            height=60,
+        )
+        arrange_button.bind(on_release=self.arrange_games)
+        self.rows.add_widget(arrange_button)
+
         if not self.games:
             self.rows.add_widget(
                 Label(
-                    text="No valid game manifests found in Games.",
+                    text=(
+                        "No valid game manifests found. "
+                        "Check Games Directory above."
+                    ),
                     size_hint_y=None,
                     height=70,
                 )
             )
 
-        for index, game in enumerate(self.games):
+        for game in self.games:
             row = BoxLayout(
                 spacing=8,
                 size_hint_y=None,
@@ -131,19 +146,10 @@ class SettingsScreen(Screen):
             )
             row.add_widget(label)
 
-            # Default arguments give each button its own game or index.
             actions = [
                 (
                     "Show" if game.get("hidden") is True else "Hide",
                     lambda b, g=game: self.toggle(g),
-                ),
-                (
-                    "Up",
-                    lambda b, i=index: self.move(i, -1),
-                ),
-                (
-                    "Down",
-                    lambda b, i=index: self.move(i, 1),
                 ),
                 (
                     "Edit",
@@ -153,15 +159,6 @@ class SettingsScreen(Screen):
 
             for title, callback in actions:
                 button = Button(text=title)
-
-                button.disabled = (
-                    (title == "Up" and index == 0)
-                    or (
-                        title == "Down"
-                        and index == len(self.games) - 1
-                    )
-                )
-
                 button.bind(on_release=callback)
                 row.add_widget(button)
 
@@ -217,7 +214,6 @@ class SettingsScreen(Screen):
             action()
 
         except Exception as error:
-            # Keep an editor open so Rangers can correct input and retry.
             message = "Could not save: " + str(error)
             self.status.text = message
 
@@ -231,45 +227,44 @@ class SettingsScreen(Screen):
             editor["popup"].dismiss()
 
         self.status.text = "Saved. Home has been refreshed."
-
         self.refresh()
         self.manager.get_screen("home").create_game_cards()
 
     def toggle(self, game):
         hidden = game.get("hidden") is not True
 
-        message = (
+        self.confirm(
             ("Hide " if hidden else "Show ")
             + game["name"]
-            + "?"
-        )
-
-        self.confirm(
-            message,
+            + "?",
             lambda: self.save(
                 lambda: set_hidden(game["folder"], hidden)
             ),
         )
 
-    def move(self, index, direction):
-        games = list(self.games)
-        other = index + direction
-
-        if not 0 <= other < len(games):
-            return
-
-        games[index], games[other] = games[other], games[index]
-
-        message = (
-            "Move "
-            + self.games[index]["name"]
-            + (" up?" if direction < 0 else " down?")
+    def arrange_games(self, button):
+        games = load_games(
+            include_hidden=True,
+            require_executable=False,
         )
 
-        self.confirm(
-            message,
-            lambda: self.save(lambda: save_order(games)),
+        def request_save(ordered_games, popup):
+            self.confirm(
+                "Apply this arrangement to the Home launcher?",
+                lambda: self.save(
+                    lambda: save_order(ordered_games),
+                    {
+                        "popup": popup,
+                        "error": popup.status,
+                    },
+                ),
+            )
+
+        popup = ArrangeGamesPopup(
+            games=games,
+            on_save=request_save,
         )
+        popup.open()
 
     def edit(self, game):
         content = BoxLayout(
@@ -313,12 +308,10 @@ class SettingsScreen(Screen):
             "details_image": "",
         }
 
-        image_fields = (
+        for key, title in (
             ("thumbnail", "Thumbnail"),
             ("details_image", "Details image / GIF"),
-        )
-
-        for key, title in image_fields:
+        ):
             row = BoxLayout(
                 size_hint_y=None,
                 height=55,
@@ -357,7 +350,6 @@ class SettingsScreen(Screen):
             row.add_widget(choose)
             row.add_widget(current)
             row.add_widget(clear)
-
             content.add_widget(row)
 
         content.add_widget(
@@ -396,10 +388,7 @@ class SettingsScreen(Screen):
             auto_dismiss=False,
         )
 
-        editor = {
-            "popup": popup,
-            "error": error,
-        }
+        editor = {"popup": popup, "error": error}
 
         cancel = Button(text="Cancel")
         cancel.bind(on_release=lambda b: popup.dismiss())
@@ -407,7 +396,6 @@ class SettingsScreen(Screen):
         save = Button(text="Save changes")
 
         def request_save(button):
-            # Capture the confirmed values before writing any files.
             values = (
                 name.text,
                 description.text,
@@ -440,7 +428,6 @@ class SettingsScreen(Screen):
             padding=10,
         )
 
-        # This browses local files; nothing is uploaded.
         chooser = FileChooserListView(
             path=folder,
             multiselect=False,

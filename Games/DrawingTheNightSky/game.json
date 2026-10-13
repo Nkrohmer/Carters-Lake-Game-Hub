@@ -7,5 +7,6 @@
     "exePath": "Build/DrawingTheNightSky.exe",
     "needsExitOverlay": false,
     "needsDirectionalControls": false,
-    "order": 3
+    "order": 2,
+    "hidden": false
 }
