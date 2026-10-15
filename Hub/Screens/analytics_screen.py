@@ -1,1121 +1,677 @@
-# ============================================================
-# ADMIN ANALYTICS SCREEN
-# Displays and manages visitor engagement data for Rangers.
-# ============================================================
-
+"""Nature and water theme for the offline Ranger analytics dashboard."""
 from datetime import datetime
-
-from kivy.graphics import Color, Rectangle
+from threading import Thread
+from kivy.uix.filechooser import FileChooserListView
+from kivy.uix.textinput import TextInput
+from pathlib import Path
+import weakref
+from kivy.clock import Clock
+from kivy.core.window import Window
+from kivy.animation import Animation
+from kivy.graphics import Color, RoundedRectangle
+from kivy.metrics import dp
 from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.label import Label
 from kivy.uix.button import Button
-from kivy.uix.spinner import Spinner
+from kivy.uix.spinner import Spinner, SpinnerOption
 from kivy.uix.popup import Popup
+from kivy.uix.image import Image
+from kivy.uix.widget import Widget
+from analytics import load_sessions, delete_session, clear_all_sessions
 
-from analytics import (
-    load_sessions,
-    delete_session,
-    clear_all_sessions
-)
+INK = (0.10, 0.22, 0.26, 1)
+MUTED = (0.27, 0.36, 0.38, 1)
+WATER = (0.06, 0.26, 0.34, 1)
+TEAL = (0.08, 0.51, 0.57, 1)
+FOREST = (0.17, 0.38, 0.29, 1)
+PAPER = (0.72, 0.78, 0.76, 1)
+SURFACE = (0.82, 0.86, 0.83, 1)
+WHITE = (0.94, 0.96, 0.95, 1)
+PALE = (0.68, 0.78, 0.74, 1)
+DANGER = (0.60, 0.22, 0.19, 1)
+LOGO_PATH = Path(__file__).resolve().parent.parent / 'assets' / 'usace_logo.png'
+
+
+def background(widget, color, radius=14):
+    # Keep the canvas attached when Kivy resizes or scrolls a widget.
+    with widget.canvas.before:
+        Color(*color)
+        rectangle = RoundedRectangle(pos=widget.pos, size=widget.size, radius=[dp(radius)])
+    def update(instance, value):
+        rectangle.pos = instance.pos
+        rectangle.size = instance.size
+    widget.bind(pos=update, size=update)
+
+
+def text_label(text='', font_size=16, color=INK, **kwargs):
+    label = Label(text=text, font_size=dp(font_size), color=color,
+                  halign='left', valign='middle', **kwargs)
+    label.bind(size=lambda item, size: setattr(item, 'text_size', size))
+    return label
+
+
+def paint_button(button):
+    """Pressed takes priority over hover. Disabled buttons never highlight."""
+    normal = button._feedback_normal
+    if button.disabled:
+        target = normal
+    elif button.state == 'down':
+        target = button._feedback_pressed
+    elif button._feedback_hovered:
+        target = button._feedback_hover
+    else:
+        target = normal
+    if getattr(button, '_feedback_target', None) == target:
+        return
+    button._feedback_target = target
+    Animation.cancel_all(button, 'background_color')
+    Animation(background_color=target,
+              duration=0.06 if button.state == 'down' else 0.12,
+              t='out_quad').start(button)
+
+
+class ButtonHover:
+    """One mouse listener for the screen, including temporary popup buttons."""
+    def __init__(self):
+        self.previous = None
+        Window.bind(mouse_pos=self.update)
+        # Recheck stationary pointers after scrolling, opening menus, or navigating.
+        Clock.schedule_interval(self.update, 0.1)
+
+    def hit_widget(self, widget, point):
+        if getattr(widget, 'opacity', 1) <= 0:
+            return None
+        if isinstance(widget, Screen):
+            manager = widget.manager
+            if manager and manager.current_screen is not widget:
+                return None
+        if not widget.collide_point(*widget.to_widget(*point)):
+            return None
+        # Kivy's first child is the one drawn on top. Respect popup overlays
+        # and ScrollView boundaries instead of highlighting covered buttons.
+        for child in widget.children:
+            hit = self.hit_widget(child, point)
+            if hit is not None:
+                return hit
+        return widget
+
+    def update(self, *args):
+        hit = None
+        for child in Window.children:
+            hit = self.hit_widget(child, Window.mouse_pos)
+            if hit is not None:
+                break
+        button = None
+        node = hit
+        while node is not None and node is not Window:
+            if getattr(node, 'disabled', False):
+                button = None
+                break
+            if button is None and hasattr(node, '_feedback_normal'):
+                button = node
+            node = node.parent
+        previous = self.previous() if self.previous else None
+        if previous is button:
+            return
+        if previous is not None:
+            previous._feedback_hovered = False
+            paint_button(previous)
+        if button is not None:
+            button._feedback_hovered = True
+            paint_button(button)
+        # Do not keep deleted session rows or closed popups alive.
+        self.previous = weakref.ref(button) if button is not None else None
+
+
+_hover_manager = None
+
+
+def press_feedback(button, normal_color):
+    """Lighten on hover, darken while pressed, and restore on pointer exit."""
+    global _hover_manager
+    normal = tuple(normal_color)
+    button._feedback_normal = normal
+    button._feedback_pressed = tuple(channel * 0.72 for channel in normal[:3]) + (normal[3],)
+    button._feedback_hover = tuple(channel + (1 - channel) * 0.16 for channel in normal[:3]) + (normal[3],)
+    button._feedback_hovered = False
+    button.background_normal = ''
+    button.background_down = ''
+    button.bind(state=lambda instance, state: paint_button(instance),
+                disabled=lambda instance, value: paint_button(instance))
+    if _hover_manager is None:
+        _hover_manager = ButtonHover()
+    paint_button(button)
+    return button
+
+
+def action_button(text, callback, color=FOREST, **kwargs):
+    button = Button(text=text, font_size=dp(15), color=WHITE,
+                    background_normal='', background_down='',
+                    background_color=color, **kwargs)
+    press_feedback(button, color)
+    button.bind(on_release=callback)
+    return button
+
+
+class FilterOption(SpinnerOption):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.background_normal = ''
+        self.background_color = WATER
+        self.color = WHITE
+        self.height = dp(48)
+        self.font_size = dp(15)
+        press_feedback(self, WATER)
+
+
+class UsageBar(Widget):
+    def __init__(self, fraction, **kwargs):
+        super().__init__(**kwargs)
+        self.fraction = fraction
+        with self.canvas:
+            Color(*PALE)
+            self.track = RoundedRectangle(radius=[dp(6)])
+            Color(*TEAL)
+            self.fill = RoundedRectangle(radius=[dp(6)])
+        self.bind(pos=self.draw, size=self.draw)
+
+    def draw(self, *args):
+        position = (self.x, self.center_y - dp(7))
+        self.track.pos = position
+        self.track.size = (self.width, dp(14))
+        self.fill.pos = position
+        self.fill.size = (self.width * self.fraction, dp(14))
 
 
 class AnalyticsScreen(Screen):
-
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-
         self.all_sessions = []
         self.filtered_sessions = []
+        self.loading = False
+        background(self, PAPER, 0)
+        root = BoxLayout(orientation='vertical', padding=dp(20), spacing=dp(16))
 
-        main_layout = BoxLayout(
-            orientation="vertical",
-            padding=20,
-            spacing=12
-        )
+        header = BoxLayout(padding=dp(16), spacing=dp(14), size_hint_y=None, height=dp(100))
+        background(header, WATER)
+        header.add_widget(action_button('< Back', self.go_back, color=FOREST,
+                                        size_hint_x=None, width=dp(90)))
+        titles = BoxLayout(orientation='vertical')
+        titles.add_widget(text_label('CARTERS LAKE  /  RANGER DASHBOARD', 12, PALE))
+        titles.add_widget(text_label('Visitor Engagement', 28, WHITE, bold=True))
+        header.add_widget(titles)
+        logo = BoxLayout(size_hint_x=None, width=dp(130), padding=dp(6))
+        background(logo, WHITE, 8)
+        if LOGO_PATH.is_file():
+            logo.add_widget(Image(source=str(LOGO_PATH), fit_mode='contain'))
+        else:
+            logo.add_widget(text_label('USACE\nLogo placement', 13, WATER))
+        header.add_widget(logo)
+        root.add_widget(header)
 
-        # Top navigation.
-        top_bar = BoxLayout(
-            orientation="horizontal",
-            size_hint_y=None,
-            height=50,
-            spacing=10
-        )
+        scroll = ScrollView(do_scroll_x=False)
+        body = BoxLayout(orientation='vertical', spacing=dp(16), size_hint_y=None)
+        body.bind(minimum_height=body.setter('height'))
+        scroll.add_widget(body)
+        root.add_widget(scroll)
 
-        back_button = Button(
-            text="< Back",
-            size_hint=(None, None),
-            size=(150, 50),
-            font_size=20
-        )
+        overview = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(12))
+        overview.add_widget(text_label('Analytics overview', 22, bold=True))
+        overview.add_widget(action_button('Refresh', self.refresh_analytics,
+                                         size_hint_x=None, width=dp(110)))
+        overview.add_widget(action_button('PDF Report', self.report_form, color=TEAL,
+                                         size_hint_x=None, width=dp(130)))
+        body.add_widget(overview)
+        self.summary = GridLayout(cols=3, spacing=dp(12), size_hint_y=None, height=dp(120))
+        self.total_sessions_label = self.create_summary_card('TOTAL SESSIONS', '0')
+        self.most_played_label = self.create_summary_card('MOST PLAYED GAME', 'No Data')
+        self.average_time_label = self.create_summary_card('AVG. SESSION TIME', '0 sec')
+        for card in (self.total_sessions_label, self.most_played_label, self.average_time_label):
+            self.summary.add_widget(card)
+        body.add_widget(self.summary)
 
-        back_button.bind(
-            on_release=self.go_back
-        )
+        filter_panel = self.panel(body, 'Explore your data')
+        self.filter_grid = GridLayout(cols=4, spacing=dp(10), size_hint_y=None, height=dp(76))
+        definitions = [('Game', 'All Games', ('All Games',)),
+                       ('From date', 'Any Start Date', ('Any Start Date',)),
+                       ('To date', 'Any End Date', ('Any End Date',)),
+                       ('Session length', 'All Durations', ('All Durations', 'Under 1 Minute', '1 - 5 Minutes', 'Over 5 Minutes'))]
+        filters = []
+        for title, default, values in definitions:
+            column = BoxLayout(orientation='vertical', spacing=dp(5))
+            column.add_widget(text_label(title, 13, MUTED, size_hint_y=None, height=dp(22)))
+            spinner = Spinner(text=default, values=values, option_cls=FilterOption,
+                              background_normal='', background_color=WATER,
+                              color=WHITE, font_size=dp(14))
+            press_feedback(spinner, WATER)
+            spinner.bind(text=self.apply_filters)
+            filters.append(spinner)
+            column.add_widget(spinner)
+            self.filter_grid.add_widget(column)
+        self.game_filter, self.start_date_filter, self.end_date_filter, self.duration_filter = filters
+        filter_panel.add_widget(self.filter_grid)
+        filter_panel.add_widget(action_button('Clear Filters', self.clear_filters, color=TEAL,
+                                              size_hint_y=None, height=dp(44)))
+        self.result_label = text_label('', 13, MUTED, size_hint_y=None, height=dp(36))
+        filter_panel.add_widget(self.result_label)
+        usage = self.panel(body, 'Game usage')
+        usage.add_widget(text_label('Sessions per game within the selected filters', 13, MUTED,
+                                    size_hint_y=None, height=dp(32)))
+        self.graph_layout = self.auto_column()
+        usage.add_widget(self.graph_layout)
+        history = self.panel(body, 'Play session history')
+        history.add_widget(text_label('Newest sessions first', 13, MUTED,
+                                      size_hint_y=None, height=dp(28)))
+        headings = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(38))
+        for title, width in [('Date', .17), ('Game', .33), ('Start', .16), ('Duration', .17), ('Action', .17)]:
+            headings.add_widget(text_label(title, 13, MUTED, bold=True, size_hint_x=width))
+        history.add_widget(headings)
+        self.session_list = self.auto_column()
+        history.add_widget(self.session_list)
+        footer = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(12))
+        footer.add_widget(text_label('Local analytics  /  Carters Lake Game Hub', 12, MUTED))
+        footer.add_widget(action_button('Clear all session data', self.confirm_clear_all, color=DANGER,
+                                        size_hint_x=None, width=dp(200)))
+        body.add_widget(footer)
+        self.add_widget(root)
+        self.bind(width=self.resize_layout)
+        self.resize_layout()
 
-        refresh_button = Button(
-            text="Refresh",
-            size_hint=(None, None),
-            size=(150, 50),
-            font_size=20
-        )
+    def auto_column(self):
+        column = BoxLayout(orientation='vertical', spacing=dp(8), size_hint_y=None)
+        column.bind(minimum_height=column.setter('height'))
+        return column
 
-        refresh_button.bind(
-            on_release=self.refresh_analytics
-        )
+    def panel(self, parent, heading):
+        panel = self.auto_column()
+        panel.padding = dp(18)
+        background(panel, SURFACE)
+        panel.add_widget(text_label(heading, 20, bold=True, size_hint_y=None, height=dp(34)))
+        parent.add_widget(panel)
+        return panel
 
-        top_bar.add_widget(back_button)
-        top_bar.add_widget(Label())
-        top_bar.add_widget(refresh_button)
-
-        main_layout.add_widget(top_bar)
-
-        title = Label(
-            text="Ranger Analytics",
-            font_size=32,
-            size_hint_y=None,
-            height=55
-        )
-
-        main_layout.add_widget(title)
-
-        # Summary cards show the most important information first.
-        summary_layout = GridLayout(
-            cols=3,
-            spacing=15,
-            size_hint_y=None,
-            height=115
-        )
-
-        self.total_sessions_label = self.create_summary_card(
-            "TOTAL SESSIONS",
-            "0"
-        )
-
-        self.most_played_label = self.create_summary_card(
-            "MOST PLAYED GAME",
-            "No Data"
-        )
-
-        self.average_time_label = self.create_summary_card(
-            "AVG. SESSION TIME",
-            "0 sec"
-        )
-
-        summary_layout.add_widget(
-            self.total_sessions_label
-        )
-
-        summary_layout.add_widget(
-            self.most_played_label
-        )
-
-        summary_layout.add_widget(
-            self.average_time_label
-        )
-
-        main_layout.add_widget(summary_layout)
-
-        # Filters update the dashboard as soon as a choice is made.
-        filter_layout = BoxLayout(
-            orientation="horizontal",
-            spacing=10,
-            size_hint_y=None,
-            height=55
-        )
-
-        self.game_filter = Spinner(
-            text="All Games",
-            values=("All Games",),
-            font_size=16
-        )
-
-        self.start_date_filter = Spinner(
-            text="Any Start Date",
-            values=("Any Start Date",),
-            font_size=16
-        )
-
-        self.end_date_filter = Spinner(
-            text="Any End Date",
-            values=("Any End Date",),
-            font_size=16
-        )
-
-        self.duration_filter = Spinner(
-            text="All Durations",
-            values=(
-                "All Durations",
-                "Under 1 Minute",
-                "1 - 5 Minutes",
-                "Over 5 Minutes"
-            ),
-            font_size=16
-        )
-
-        clear_filter_button = Button(
-            text="Clear Filters",
-            font_size=16
-        )
-
-        clear_filter_button.bind(
-            on_release=self.clear_filters
-        )
-
-        # Changing any filter immediately updates the dashboard.
-        self.game_filter.bind(
-            text=self.apply_filters
-        )
-
-        self.start_date_filter.bind(
-            text=self.apply_filters
-        )
-
-        self.end_date_filter.bind(
-            text=self.apply_filters
-        )
-
-        self.duration_filter.bind(
-            text=self.apply_filters
-        )
-
-        filter_layout.add_widget(
-            self.game_filter
-        )
-
-        filter_layout.add_widget(
-            self.start_date_filter
-        )
-
-        filter_layout.add_widget(
-            self.end_date_filter
-        )
-
-        filter_layout.add_widget(
-            self.duration_filter
-        )
-
-        filter_layout.add_widget(
-            clear_filter_button
-        )
-
-        main_layout.add_widget(
-            filter_layout
-        )
-
-        # The lower dashboard scrolls when many sessions are recorded.
-        dashboard_scroll = ScrollView(
-            do_scroll_x=False,
-            do_scroll_y=True
-        )
-
-        self.dashboard_content = BoxLayout(
-            orientation="vertical",
-            spacing=15,
-            size_hint_y=None
-        )
-
-        self.dashboard_content.bind(
-            minimum_height=self.dashboard_content.setter(
-                "height"
-            )
-        )
-
-        graph_title = Label(
-            text="Game Usage",
-            font_size=24,
-            size_hint_y=None,
-            height=45
-        )
-
-        self.dashboard_content.add_widget(
-            graph_title
-        )
-
-        self.graph_layout = BoxLayout(
-            orientation="vertical",
-            spacing=8,
-            size_hint_y=None
-        )
-
-        self.graph_layout.bind(
-            minimum_height=self.graph_layout.setter(
-                "height"
-            )
-        )
-
-        self.dashboard_content.add_widget(
-            self.graph_layout
-        )
-
-        session_title = Label(
-            text="Individual Play Sessions",
-            font_size=24,
-            size_hint_y=None,
-            height=50
-        )
-
-        self.dashboard_content.add_widget(
-            session_title
-        )
-
-        # Headings for the individual session history.
-        session_header = GridLayout(
-            cols=5,
-            size_hint_y=None,
-            height=45,
-            spacing=5
-        )
-
-        session_header.add_widget(
-            Label(text="Date")
-        )
-
-        session_header.add_widget(
-            Label(text="Game")
-        )
-
-        session_header.add_widget(
-            Label(text="Start Time")
-        )
-
-        session_header.add_widget(
-            Label(text="Duration")
-        )
-
-        session_header.add_widget(
-            Label(text="Action")
-        )
-
-        self.dashboard_content.add_widget(
-            session_header
-        )
-
-        self.session_list = BoxLayout(
-            orientation="vertical",
-            spacing=5,
-            size_hint_y=None
-        )
-
-        self.session_list.bind(
-            minimum_height=self.session_list.setter(
-                "height"
-            )
-        )
-
-        self.dashboard_content.add_widget(
-            self.session_list
-        )
-
-        dashboard_scroll.add_widget(
-            self.dashboard_content
-        )
-
-        main_layout.add_widget(
-            dashboard_scroll
-        )
-
-        # Clearing everything is separate because it is permanent.
-        clear_all_button = Button(
-            text="CLEAR ALL SESSION DATA",
-            size_hint=(0.5, None),
-            height=55,
-            pos_hint={"center_x": 0.5},
-            font_size=18
-        )
-
-        clear_all_button.bind(
-            on_release=self.confirm_clear_all
-        )
-
-        main_layout.add_widget(
-            clear_all_button
-        )
-
-        self.add_widget(
-            main_layout
-        )
+    def resize_layout(self, *args):
+        narrow = self.width < dp(850)
+        self.summary.cols = 1 if narrow else 3
+        self.summary.height = dp(330 if narrow else 120)
+        self.filter_grid.cols = 2 if narrow else 4
+        self.filter_grid.height = dp(162 if narrow else 76)
 
     def create_summary_card(self, heading, value):
-
-        card = BoxLayout(
-            orientation="vertical",
-            padding=8
-        )
-
-        with card.canvas.before:
-            Color(0.18, 0.18, 0.18, 1)
-
-            background = Rectangle(
-                pos=card.pos,
-                size=card.size
-            )
-
-        def update_background(instance, value):
-            background.pos = instance.pos
-            background.size = instance.size
-
-        card.bind(
-            pos=update_background,
-            size=update_background
-        )
-
-        heading_label = Label(
-            text=heading,
-            font_size=16
-        )
-
-        value_label = Label(
-            text=value,
-            font_size=23
-        )
-
-        card.add_widget(
-            heading_label
-        )
-
-        card.add_widget(
-            value_label
-        )
-
-        card.value_label = value_label
-
+        card = BoxLayout(orientation='vertical', padding=dp(18), spacing=dp(5))
+        background(card, SURFACE)
+        card.add_widget(text_label(heading, 12, MUTED, size_hint_y=None, height=dp(24)))
+        card.value_label = text_label(value, 23, FOREST, bold=True, shorten=True, shorten_from='right')
+        card.add_widget(card.value_label)
         return card
 
-    def on_enter(self):
+    def load_analytics(self):
+        self.loading = True
+        try:
+            self.all_sessions = load_sessions()
+            self.update_filter_options()
+            for control in (self.game_filter, self.start_date_filter, self.end_date_filter):
+                if control.text not in control.values:
+                    control.text = control.values[0]
+        finally:
+            self.loading = False
+        self.apply_filters()
 
+    def update_graph(self, sessions):
+        self.graph_layout.clear_widgets()
+        counts = {}
+        for session in sessions:
+            name = session.get('Game Name', 'Unknown Game')
+            counts[name] = counts.get(name, 0) + 1
+        if not counts:
+            self.graph_layout.add_widget(text_label('No sessions to display. Try changing the filters.',
+                                                     15, MUTED, size_hint_y=None, height=dp(52)))
+            return
+        highest = max(counts.values())
+        for name, count in sorted(counts.items()):
+            row = BoxLayout(spacing=dp(12), size_hint_y=None, height=dp(48))
+            row.add_widget(text_label(name, 15, size_hint_x=.38, shorten=True, shorten_from='right'))
+            row.add_widget(UsageBar(count / highest, size_hint_x=.5))
+            row.add_widget(text_label(str(count), 15, TEAL, bold=True, size_hint_x=.12))
+            self.graph_layout.add_widget(row)
+
+    def update_session_list(self, sessions):
+        self.session_list.clear_widgets()
+        if not sessions:
+            self.session_list.add_widget(text_label('No sessions match these filters.', 15, MUTED,
+                                                    size_hint_y=None, height=dp(60)))
+        ordered = sorted(sessions, key=lambda session: self.get_session_datetime(session) or datetime.min,
+                         reverse=True)
+        for index, session in enumerate(ordered):
+            row = BoxLayout(spacing=dp(8), padding=(dp(6), 0), size_hint_y=None, height=dp(56))
+            if index % 2 == 0:
+                background(row, PAPER, 6)
+            values = [(self.get_session_date(session), .17), (session.get('Game Name', 'Unknown Game'), .33),
+                      (self.get_session_time(session), .16), (self.format_duration(self.get_duration(session)), .17)]
+            for value, width in values:
+                row.add_widget(text_label(value, 14, size_hint_x=width, shorten=True, shorten_from='right'))
+            session_id = session.get('Session ID', '')
+            button = action_button('Delete', lambda b, selected_id=session_id: self.confirm_delete_session(selected_id),
+                                   color=DANGER, size_hint_x=.17)
+            button.disabled = not session_id
+            row.add_widget(button)
+            self.session_list.add_widget(row)
+        self.result_label.text = f'{len(sessions)} of {len(self.all_sessions)} recorded sessions shown'
+        if (self.start_date_filter.text != 'Any Start Date' and self.end_date_filter.text != 'Any End Date'
+            and datetime.strptime(self.start_date_filter.text, '%m/%d/%Y') > datetime.strptime(self.end_date_filter.text, '%m/%d/%Y')):
+            self.result_label.text = 'Choose a start date on or before the end date.'
+
+    def confirm_action(self, title, message, action):
+        content = BoxLayout(orientation='vertical', spacing=dp(18), padding=dp(18))
+        background(content, PAPER)
+        content.add_widget(text_label(message, 17))
+        buttons = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(12))
+        popup = Popup(title=title, content=content, size_hint=(.85, .5), auto_dismiss=False)
+        buttons.add_widget(action_button('Cancel', lambda button: popup.dismiss()))
+        buttons.add_widget(action_button('Delete permanently', lambda button: action(popup), color=DANGER))
+        content.add_widget(buttons)
+        popup.open()
+
+    def confirm_delete_session(self, session_id):
+        self.confirm_action('Delete session', 'Permanently delete this play session? This cannot be undone.',
+                            lambda popup: self.delete_selected_session(session_id, popup))
+
+    def confirm_clear_all(self, button):
+        self.confirm_action('Clear analytics', 'Permanently delete ALL recorded sessions, including sessions outside the current filters? This cannot be undone.', self.clear_all_data)
+
+
+    def on_enter(self):
         self.load_analytics()
 
-    def load_analytics(self):
-
-        self.all_sessions = load_sessions()
-
-        self.update_filter_options()
-
-        self.filtered_sessions = list(
-            self.all_sessions
-        )
-
-        self.update_dashboard()
-
     def update_filter_options(self):
-
         games = set()
         dates = set()
-
         for session in self.all_sessions:
-
-            game_name = session.get(
-                "Game Name",
-                ""
-            )
-
+            game_name = session.get('Game Name', '')
             if game_name:
-                games.add(
-                    game_name
-                )
-
-            session_date = self.get_session_date(
-                session
-            )
-
-            if session_date != "Unknown Date":
-                dates.add(
-                    session_date
-                )
-
-        self.game_filter.values = (
-            "All Games",
-            *sorted(games)
-        )
-
-        # Sort actual dates correctly instead of sorting the text.
-        sorted_dates = sorted(
-            dates,
-            key=lambda date: datetime.strptime(
-                date,
-                "%m/%d/%Y"
-            )
-        )
-
-        self.start_date_filter.values = (
-            "Any Start Date",
-            *sorted_dates
-        )
-
-        self.end_date_filter.values = (
-            "Any End Date",
-            *sorted_dates
-        )
+                games.add(game_name)
+            session_date = self.get_session_date(session)
+            if session_date != 'Unknown Date':
+                dates.add(session_date)
+        self.game_filter.values = ('All Games', *sorted(games))
+        sorted_dates = sorted(dates, key=lambda date: datetime.strptime(date, '%m/%d/%Y'))
+        self.start_date_filter.values = ('Any Start Date', *sorted_dates)
+        self.end_date_filter.values = ('Any End Date', *sorted_dates)
 
     def apply_filters(self, *args):
-
+        if self.loading:
+            return
         filtered_sessions = []
-
         for session in self.all_sessions:
-
-            if not self.matches_game_filter(
-                session
-            ):
+            if not self.matches_game_filter(session):
                 continue
-
-            if not self.matches_date_range(
-                session
-            ):
+            if not self.matches_date_range(session):
                 continue
-
-            if not self.matches_duration_filter(
-                session
-            ):
+            if not self.matches_duration_filter(session):
                 continue
-
-            filtered_sessions.append(
-                session
-            )
-
-        self.filtered_sessions = (
-            filtered_sessions
-        )
-
+            filtered_sessions.append(session)
+        self.filtered_sessions = filtered_sessions
         self.update_dashboard()
 
     def matches_game_filter(self, session):
-
-        if self.game_filter.text == "All Games":
+        if self.game_filter.text == 'All Games':
             return True
-
-        return session.get(
-            "Game Name",
-            ""
-        ) == self.game_filter.text
+        return session.get('Game Name', '') == self.game_filter.text
 
     def matches_date_range(self, session):
-
-        session_datetime = self.get_session_datetime(
-            session
-        )
-
+        session_datetime = self.get_session_datetime(session)
         if session_datetime is None:
             return False
-
         session_date = session_datetime.date()
-
-        # A start date includes that date and everything after it.
-        if self.start_date_filter.text != "Any Start Date":
-
-            start_date = datetime.strptime(
-                self.start_date_filter.text,
-                "%m/%d/%Y"
-            ).date()
-
+        if self.start_date_filter.text != 'Any Start Date':
+            start_date = datetime.strptime(self.start_date_filter.text, '%m/%d/%Y').date()
             if session_date < start_date:
                 return False
-
-        # An end date includes that date and everything before it.
-        if self.end_date_filter.text != "Any End Date":
-
-            end_date = datetime.strptime(
-                self.end_date_filter.text,
-                "%m/%d/%Y"
-            ).date()
-
+        if self.end_date_filter.text != 'Any End Date':
+            end_date = datetime.strptime(self.end_date_filter.text, '%m/%d/%Y').date()
             if session_date > end_date:
                 return False
-
         return True
 
     def matches_duration_filter(self, session):
-
-        if self.duration_filter.text == "All Durations":
+        if self.duration_filter.text == 'All Durations':
             return True
-
-        duration = self.get_duration(
-            session
-        )
-
-        if self.duration_filter.text == "Under 1 Minute":
+        duration = self.get_duration(session)
+        if self.duration_filter.text == 'Under 1 Minute':
             return duration < 60
-
-        if self.duration_filter.text == "1 - 5 Minutes":
+        if self.duration_filter.text == '1 - 5 Minutes':
             return 60 <= duration <= 300
-
-        if self.duration_filter.text == "Over 5 Minutes":
+        if self.duration_filter.text == 'Over 5 Minutes':
             return duration > 300
-
         return True
 
     def clear_filters(self, button):
-
-        self.game_filter.text = "All Games"
-
-        self.start_date_filter.text = (
-            "Any Start Date"
-        )
-
-        self.end_date_filter.text = (
-            "Any End Date"
-        )
-
-        self.duration_filter.text = (
-            "All Durations"
-        )
-
-        self.filtered_sessions = list(
-            self.all_sessions
-        )
-
+        self.game_filter.text = 'All Games'
+        self.start_date_filter.text = 'Any Start Date'
+        self.end_date_filter.text = 'Any End Date'
+        self.duration_filter.text = 'All Durations'
+        self.filtered_sessions = list(self.all_sessions)
         self.update_dashboard()
 
     def update_dashboard(self):
-
         sessions = self.filtered_sessions
-
-        self.update_summary_cards(
-            sessions
-        )
-
-        self.update_graph(
-            sessions
-        )
-
-        self.update_session_list(
-            sessions
-        )
+        self.update_summary_cards(sessions)
+        self.update_graph(sessions)
+        self.update_session_list(sessions)
 
     def update_summary_cards(self, sessions):
-
-        total_sessions = len(
-            sessions
-        )
-
+        total_sessions = len(sessions)
         if total_sessions == 0:
-
-            self.total_sessions_label.value_label.text = (
-                "0"
-            )
-
-            self.most_played_label.value_label.text = (
-                "No Data"
-            )
-
-            self.average_time_label.value_label.text = (
-                "0 sec"
-            )
-
+            self.total_sessions_label.value_label.text = '0'
+            self.most_played_label.value_label.text = 'No Data'
+            self.average_time_label.value_label.text = '0 sec'
             return
-
         game_counts = {}
         total_duration = 0
-
         for session in sessions:
-
-            game_name = session.get(
-                "Game Name",
-                "Unknown Game"
-            )
-
-            game_counts[game_name] = (
-                game_counts.get(
-                    game_name,
-                    0
-                ) + 1
-            )
-
-            total_duration += self.get_duration(
-                session
-            )
-
-        most_played_game = max(
-            game_counts,
-            key=game_counts.get
-        )
-
-        average_duration = int(
-            total_duration / total_sessions
-        )
-
-        self.total_sessions_label.value_label.text = str(
-            total_sessions
-        )
-
-        self.most_played_label.value_label.text = (
-            most_played_game
-        )
-
-        self.average_time_label.value_label.text = (
-            self.format_duration(
-                average_duration
-            )
-        )
-
-    def update_graph(self, sessions):
-
-        self.graph_layout.clear_widgets()
-
-        game_counts = {}
-
-        for session in sessions:
-
-            game_name = session.get(
-                "Game Name",
-                "Unknown Game"
-            )
-
-            game_counts[game_name] = (
-                game_counts.get(
-                    game_name,
-                    0
-                ) + 1
-            )
-
-        if not game_counts:
-
-            no_data = Label(
-                text="No analytics data available.",
-                size_hint_y=None,
-                height=45
-            )
-
-            self.graph_layout.add_widget(
-                no_data
-            )
-
-            return
-
-        highest_count = max(
-            game_counts.values()
-        )
-
-        for game_name, count in sorted(
-            game_counts.items()
-        ):
-
-            row = BoxLayout(
-                orientation="horizontal",
-                spacing=10,
-                size_hint_y=None,
-                height=45
-            )
-
-            name_label = Label(
-                text=game_name,
-                size_hint_x=0.35
-            )
-
-            bar_holder = BoxLayout(
-                orientation="horizontal",
-                size_hint_x=0.5
-            )
-
-            # Bar length is based on the most-played game.
-            bar = Label(
-                text="",
-                size_hint_x=(
-                    count / highest_count
-                )
-            )
-
-            with bar.canvas.before:
-                Color(
-                    0.25,
-                    0.65,
-                    0.35,
-                    1
-                )
-
-                bar_rectangle = Rectangle(
-                    pos=bar.pos,
-                    size=bar.size
-                )
-
-            def update_bar(
-                instance,
-                value,
-                rectangle=bar_rectangle
-            ):
-                rectangle.pos = instance.pos
-                rectangle.size = instance.size
-
-            bar.bind(
-                pos=update_bar,
-                size=update_bar
-            )
-
-            empty_space = Label(
-                text="",
-                size_hint_x=(
-                    1 - (
-                        count / highest_count
-                    )
-                )
-            )
-
-            bar_holder.add_widget(
-                bar
-            )
-
-            bar_holder.add_widget(
-                empty_space
-            )
-
-            count_label = Label(
-                text=str(count),
-                size_hint_x=0.15
-            )
-
-            row.add_widget(
-                name_label
-            )
-
-            row.add_widget(
-                bar_holder
-            )
-
-            row.add_widget(
-                count_label
-            )
-
-            self.graph_layout.add_widget(
-                row
-            )
-
-    def update_session_list(self, sessions):
-
-        self.session_list.clear_widgets()
-
-        if not sessions:
-
-            no_data = Label(
-                text="No sessions match the current filters.",
-                size_hint_y=None,
-                height=50
-            )
-
-            self.session_list.add_widget(
-                no_data
-            )
-
-            return
-
-        # Newest sessions appear first.
-        sessions_to_show = sorted(
-            sessions,
-            key=lambda session: (
-                self.get_session_datetime(session)
-                or datetime.min
-            ),
-            reverse=True
-        )
-
-        for session in sessions_to_show:
-
-            row = GridLayout(
-                cols=5,
-                spacing=5,
-                size_hint_y=None,
-                height=55
-            )
-
-            date_text = self.get_session_date(
-                session
-            )
-
-            start_text = self.get_session_time(
-                session
-            )
-
-            duration = self.get_duration(
-                session
-            )
-
-            row.add_widget(
-                Label(
-                    text=date_text
-                )
-            )
-
-            row.add_widget(
-                Label(
-                    text=session.get(
-                        "Game Name",
-                        "Unknown Game"
-                    )
-                )
-            )
-
-            row.add_widget(
-                Label(
-                    text=start_text
-                )
-            )
-
-            row.add_widget(
-                Label(
-                    text=self.format_duration(
-                        duration
-                    )
-                )
-            )
-
-            delete_button = Button(
-                text="Delete",
-                font_size=15
-            )
-
-            session_id = session.get(
-                "Session ID",
-                ""
-            )
-
-            delete_button.bind(
-                on_release=lambda button,
-                selected_id=session_id:
-                self.confirm_delete_session(
-                    selected_id
-                )
-            )
-
-            row.add_widget(
-                delete_button
-            )
-
-            self.session_list.add_widget(
-                row
-            )
-
-    def confirm_delete_session(self, session_id):
-
-        content = BoxLayout(
-            orientation="vertical",
-            padding=20,
-            spacing=15
-        )
-
-        message = Label(
-            text=(
-                "Delete this play session?\n\n"
-                "This session will be permanently removed."
-            )
-        )
-
-        buttons = BoxLayout(
-            orientation="horizontal",
-            spacing=10,
-            size_hint_y=None,
-            height=50
-        )
-
-        cancel_button = Button(
-            text="Cancel"
-        )
-
-        delete_button = Button(
-            text="Delete Session"
-        )
-
-        buttons.add_widget(
-            cancel_button
-        )
-
-        buttons.add_widget(
-            delete_button
-        )
-
-        content.add_widget(
-            message
-        )
-
-        content.add_widget(
-            buttons
-        )
-
-        popup = Popup(
-            title="Delete Session",
-            content=content,
-            size_hint=(0.55, 0.4),
-            auto_dismiss=False
-        )
-
-        cancel_button.bind(
-            on_release=popup.dismiss
-        )
-
-        delete_button.bind(
-            on_release=lambda button:
-            self.delete_selected_session(
-                session_id,
-                popup
-            )
-        )
-
-        popup.open()
-
-    def delete_selected_session(
-        self,
-        session_id,
-        popup
-    ):
-
-        delete_session(
-            session_id
-        )
-
+            game_name = session.get('Game Name', 'Unknown Game')
+            game_counts[game_name] = game_counts.get(game_name, 0) + 1
+            total_duration += self.get_duration(session)
+        most_played_game = max(game_counts, key=game_counts.get)
+        average_duration = int(total_duration / total_sessions)
+        self.total_sessions_label.value_label.text = str(total_sessions)
+        self.most_played_label.value_label.text = most_played_game
+        self.average_time_label.value_label.text = self.format_duration(average_duration)
+
+    def delete_selected_session(self, session_id, popup):
+        delete_session(session_id)
         popup.dismiss()
-
         self.load_analytics()
 
-    def confirm_clear_all(self, button):
-
-        content = BoxLayout(
-            orientation="vertical",
-            padding=20,
-            spacing=15
-        )
-
-        message = Label(
-            text=(
-                "Clear all analytics data?\n\n"
-                "This will permanently remove all "
-                "recorded play sessions."
-            )
-        )
-
-        buttons = BoxLayout(
-            orientation="horizontal",
-            spacing=10,
-            size_hint_y=None,
-            height=50
-        )
-
-        cancel_button = Button(
-            text="Cancel"
-        )
-
-        clear_button = Button(
-            text="Clear All"
-        )
-
-        buttons.add_widget(
-            cancel_button
-        )
-
-        buttons.add_widget(
-            clear_button
-        )
-
-        content.add_widget(
-            message
-        )
-
-        content.add_widget(
-            buttons
-        )
-
-        popup = Popup(
-            title="Clear Analytics",
-            content=content,
-            size_hint=(0.6, 0.4),
-            auto_dismiss=False
-        )
-
-        cancel_button.bind(
-            on_release=popup.dismiss
-        )
-
-        clear_button.bind(
-            on_release=lambda button:
-            self.clear_all_data(
-                popup
-            )
-        )
-
-        popup.open()
-
     def clear_all_data(self, popup):
-
         clear_all_sessions()
-
         popup.dismiss()
-
         self.load_analytics()
 
     def get_duration(self, session):
-
         try:
-            return int(
-                session.get(
-                    "Duration Seconds",
-                    0
-                )
-            )
-
+            return int(session.get('Duration Seconds', 0))
         except (ValueError, TypeError):
             return 0
 
     def get_session_datetime(self, session):
-
-        start_time = session.get(
-            "Start Time",
-            ""
-        )
-
+        start_time = session.get('Start Time', '')
         try:
-            return datetime.strptime(
-                start_time,
-                "%Y-%m-%d %H:%M:%S"
-            )
-
+            return datetime.strptime(start_time, '%Y-%m-%d %H:%M:%S')
         except ValueError:
             return None
 
     def get_session_date(self, session):
-
-        session_time = self.get_session_datetime(
-            session
-        )
-
+        session_time = self.get_session_datetime(session)
         if session_time is None:
-            return "Unknown Date"
-
-        return session_time.strftime(
-            "%m/%d/%Y"
-        )
+            return 'Unknown Date'
+        return session_time.strftime('%m/%d/%Y')
 
     def get_session_time(self, session):
-
-        session_time = self.get_session_datetime(
-            session
-        )
-
+        session_time = self.get_session_datetime(session)
         if session_time is None:
-            return "Unknown"
-
-        return session_time.strftime(
-            "%I:%M %p"
-        )
+            return 'Unknown'
+        return session_time.strftime('%I:%M %p')
 
     def format_duration(self, seconds):
-
         minutes = seconds // 60
         remaining_seconds = seconds % 60
-
         if minutes == 0:
-            return (
-                f"{remaining_seconds} sec"
-            )
-
-        return (
-            f"{minutes}m "
-            f"{remaining_seconds}s"
-        )
+            return f'{remaining_seconds} sec'
+        return f'{minutes}m {remaining_seconds}s'
 
     def refresh_analytics(self, button):
-
         self.load_analytics()
 
     def go_back(self, button):
+        self.manager.transition.direction = 'right'
+        self.manager.current = 'admin'
 
-        self.manager.transition.direction = "right"
-        self.manager.current = "admin"
+    def report_form(self, button):
+        from io import BytesIO
+        from kivy.core.image import Image as CoreImage
+
+        # Use one snapshot so preview and saved PDF always match.
+        sessions = [dict(session) for session in self.filtered_sessions]
+        filters = {'game': self.game_filter.text, 'start': self.start_date_filter.text,
+                   'end': self.end_date_filter.text, 'duration': self.duration_filter.text}
+        state = {'pdf': None, 'closed': False, 'saving': False}
+        content = BoxLayout(orientation='vertical', spacing=dp(10), padding=dp(14))
+        background(content, SURFACE)
+        content.add_widget(text_label(
+            f'Report preview - {len(sessions)} matching sessions. The full page fits below. '
+            'Close and change Analytics filters to change the selection.',
+            14, size_hint_y=None, height=dp(52)))
+        # Keep the image inside the available space instead of sizing it by width.
+        preview_area = BoxLayout(padding=dp(6))
+        preview = Image(fit_mode='contain')
+        preview_area.add_widget(preview)
+        content.add_widget(preview_area)
+        content.add_widget(text_label('Save PDF to this folder:', 14, size_hint_y=None, height=dp(24)))
+        folder = TextInput(text=str(Path(__file__).resolve().parent.parent / 'reports'),
+                           multiline=False, size_hint_y=None, height=dp(44))
+        content.add_widget(folder)
+        status = text_label('Building preview...', 14, size_hint_y=None, height=dp(76))
+        content.add_widget(status)
+        buttons = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10))
+        popup = Popup(title='Preview and save PDF report', content=content,
+                      size_hint=(.96, .96), auto_dismiss=False)
+        close = action_button('Close', lambda b: popup.dismiss())
+
+        def discard(*args):
+            state['closed'] = True
+            state['pdf'] = None
+            preview.texture = None
+        popup.bind(on_dismiss=discard)
+
+        def browse(b):
+            layout = BoxLayout(orientation='vertical', spacing=dp(10), padding=dp(12))
+            start = Path(folder.text).expanduser()
+            if not start.is_dir():
+                start = Path(__file__).resolve().parent.parent
+            chooser = FileChooserListView(path=str(start), dirselect=True)
+            layout.add_widget(chooser)
+            row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10))
+            picker = Popup(title='Open the desired folder, then choose Use Open Folder',
+                           content=layout, size_hint=(.95, .9), auto_dismiss=False)
+            def choose(b):
+                folder.text = chooser.path
+                picker.dismiss()
+            row.add_widget(action_button('Cancel', lambda b: picker.dismiss()))
+            row.add_widget(action_button('Use Open Folder', choose))
+            layout.add_widget(row)
+            picker.open()
+        browse_button = action_button('Browse', browse)
+
+        def busy(value):
+            rebuild.disabled = browse_button.disabled = close.disabled = value
+            folder.disabled = value
+            save.disabled = value or state['pdf'] is None
+
+        def build(b=None):
+            busy(True)
+            state['pdf'] = None
+            preview.texture = None
+            status.text = 'Building the PDF preview...'
+            def finished(pdf_bytes, png_bytes, error):
+                if state['closed']:
+                    return
+                try:
+                    if error:
+                        raise RuntimeError(error)
+                    # Texture creation belongs on Kivy's UI thread.
+                    preview.texture = CoreImage(BytesIO(png_bytes), ext='png', nocache=True).texture
+                    state['pdf'] = pdf_bytes
+                    status.text = 'Preview ready. Nothing has been saved yet. Choose Save PDF to keep this exact report.'
+                except Exception as problem:
+                    status.text = 'Could not show preview: ' + str(problem)
+                finally:
+                    busy(False)
+            def work():
+                pdf_bytes = png_bytes = None
+                error = None
+                try:
+                    from analytics_report import build_report_pdf, render_report_preview
+                    pdf_bytes = build_report_pdf(sessions, filters, LOGO_PATH)
+                    png_bytes = render_report_preview(pdf_bytes)
+                except Exception as problem:
+                    error = str(problem)
+                Clock.schedule_once(lambda dt, pdf=pdf_bytes, png=png_bytes, message=error:
+                                    finished(pdf, png, message), 0)
+            Thread(target=work, daemon=True).start()
+
+        def save_pdf(b):
+            # This guard also catches a second click already queued by Kivy.
+            if state['pdf'] is None or state['saving'] or state['closed']:
+                return
+            state['saving'] = True
+            destination = folder.text.strip()
+            pdf_bytes = state['pdf']
+            busy(True)
+            save.text = 'Saving...'
+            status.text = 'Saving the previewed PDF...'
+
+            def finished(path, error):
+                if state['closed']:
+                    return
+                if error:
+                    state['saving'] = False
+                    save.text = 'Save PDF'
+                    status.text = 'Could not save PDF: ' + error
+                    busy(False)
+                    return
+                # Close the viewer after a successful save. Never re-enable Save.
+                popup.dismiss(animation=False)
+                notice_content = BoxLayout(orientation='vertical', padding=dp(20), spacing=dp(16))
+                background(notice_content, SURFACE)
+                notice_content.add_widget(text_label('Report saved successfully', 23, FOREST, bold=True,
+                                                       size_hint_y=None, height=dp(48)))
+                notice_content.add_widget(text_label('Your PDF has been saved here:\n\n' + str(path), 16))
+                notice = Popup(title='Report saved', content=notice_content,
+                               size_hint=(.85, .5), auto_dismiss=False)
+                notice_content.add_widget(action_button('Done', lambda button: notice.dismiss(),
+                                                         size_hint_y=None, height=dp(50)))
+                notice.open()
+
+            def work():
+                path, error = None, None
+                try:
+                    from analytics_report import save_report_pdf
+                    path = save_report_pdf(pdf_bytes, destination)
+                except Exception as problem:
+                    error = str(problem)
+                Clock.schedule_once(lambda dt, result=path, message=error:
+                                    finished(result, message), 0)
+            Thread(target=work, daemon=True).start()
+
+        rebuild = action_button('Preview', build)
+        save = action_button('Save PDF', save_pdf, color=TEAL)
+        save.disabled = True
+        for item in (browse_button, close, rebuild, save):
+            buttons.add_widget(item)
+        content.add_widget(buttons)
+        popup.open()
+        build()
