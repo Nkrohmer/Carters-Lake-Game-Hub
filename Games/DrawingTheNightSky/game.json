@@ -5,7 +5,6 @@
     "thumbnail": "Media/preview.png",
     "displayName": "Drawing The Night Sky",
     "exePath": "Build/DrawingTheNightSky.exe",
-    "needsExitOverlay": false,
     "needsDirectionalControls": false,
     "order": 2,
     "hidden": false
