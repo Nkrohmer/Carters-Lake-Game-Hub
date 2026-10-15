@@ -214,13 +214,13 @@ def change_password(current, new, confirmation):
         )
 
     if (
-        not 8 <= len(new) <= 64
+        not 4 <= len(new) <= 64
         or "\n" in new
         or "\r" in new
         or not new.strip()
     ):
         raise ValueError(
-            "Use 8-64 characters with no line breaks."
+            "Use 4-64 characters with no line breaks."
         )
 
     # Avoid setting a password the Home touchscreen keyboard cannot enter.

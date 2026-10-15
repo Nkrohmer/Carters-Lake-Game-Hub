@@ -317,7 +317,7 @@ class KioskControlsPopup(Popup):
             content.add_widget(wrapped_label(title, 30))
 
             field = TextInput(
-                password=True,
+                password=False,
                 multiline=False,
                 size_hint_y=None,
                 height=50,
@@ -328,7 +328,7 @@ class KioskControlsPopup(Popup):
 
         content.add_widget(
             wrapped_label(
-                "Use 8-64 characters supported "
+                "Use 4-64 characters supported "
                 "by the Home login keyboard."
             )
         )
