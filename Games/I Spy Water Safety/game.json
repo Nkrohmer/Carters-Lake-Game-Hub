@@ -4,5 +4,6 @@
     "executable": "Capstone1.0.exe",
     "thumbnail": "Thumbnail.jpg",
     "order": 1,
-    "hidden": false
+    "hidden": false,
+    "needsExitOverlay": true
 }
