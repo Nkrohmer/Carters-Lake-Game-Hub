@@ -88,7 +88,12 @@ class ButtonHover:
             manager = widget.manager
             if manager and manager.current_screen is not widget:
                 return None
-        if not widget.collide_point(*widget.to_widget(*point)):
+        # collide_point expects the widget's PARENT coordinates. Using
+        # widget.to_widget here applies the ScrollView transform too early,
+        # which misses dropdown rows after the list has been positioned/scrolled.
+        parent = widget.parent
+        parent_point = parent.to_widget(*point) if parent is not None else point
+        if not widget.collide_point(*parent_point):
             return None
         # Kivy's first child is the one drawn on top. Respect popup overlays
         # and ScrollView boundaries instead of highlighting covered buttons.
