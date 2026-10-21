@@ -10,6 +10,7 @@ Config.set("graphics", "fullscreen", "auto")
 from kivy.app import App
 from kivy.uix.screenmanager import ScreenManager
 
+from Screens.welcome_screen import WelcomeScreen
 from Screens.home_screen import HomeScreen
 from Screens.game_details_screen import GameDetailsScreen
 from Screens.admin_menu_screen import AdminMenuScreen
@@ -26,6 +27,10 @@ class CartersLakeApp(App):
         # ScreenManager controls which page is currently shown.
         screen_manager = ScreenManager()
 
+        screen_manager.add_widget(
+            WelcomeScreen(name="welcome")
+        )
+        
         screen_manager.add_widget(
             HomeScreen(name="home")
         )
@@ -46,8 +51,8 @@ class CartersLakeApp(App):
             SettingsScreen(name="settings")
         )
 
-        # Visitors start at the main Game Library.
-        screen_manager.current = "home"
+        # Visitors start at the new welcome page.
+        screen_manager.current = "welcome"
 
         return screen_manager
 

@@ -5,8 +5,10 @@ import os
 import time
 
 from kivy.clock import Clock
+from kivy.graphics import Color, RoundedRectangle
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import Screen
+from kivy.uix.anchorlayout import AnchorLayout
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.floatlayout import FloatLayout
@@ -27,9 +29,16 @@ PASSWORD_FILE = os.path.join(
 LOCKOUT_FILE = os.path.join(
     HUB_DIR, "data", "admin_lockout.json"
 )
+BACKGROUND_FILE = os.path.join(
+    HUB_DIR, "assets", "temp_background.png"
+)
 
 MAX_ATTEMPTS = 3
 LOCKOUT_SECONDS = 5 * 60
+
+PANEL_COLOR = (0.10, 0.11, 0.13, 0.80)
+PANEL_COLOR_DOWN = (0.25, 0.27, 0.31, 0.90)
+PANEL_RADIUS = 8
 
 KEY_ROWS = [
     list("1234567890"),
@@ -50,9 +59,61 @@ UNSHIFT_MAP = {
 }
 
 
+def add_rounded_background(widget, color, radius=PANEL_RADIUS):
+    """Draw a rounded, colored rectangle behind a widget."""
+    with widget.canvas.before:
+        color_instr = Color(*color)
+        rect = RoundedRectangle(
+            pos=widget.pos,
+            size=widget.size,
+            radius=[radius],
+        )
+
+    def update(*args):
+        rect.pos = widget.pos
+        rect.size = widget.size
+
+    widget.bind(pos=update, size=update)
+    return color_instr
+
+
+class PanelButton(Button):
+    """Flat, dark, semi-transparent rounded button."""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("background_normal", "")
+        kwargs.setdefault("background_down", "")
+        kwargs.setdefault("background_color", (0, 0, 0, 0))
+        super().__init__(**kwargs)
+
+        self._color_instr = add_rounded_background(
+            self, PANEL_COLOR
+        )
+        self.bind(
+            on_press=self._on_press_style,
+            on_release=self._on_release_style,
+        )
+
+    def _on_press_style(self, *args):
+        self._color_instr.rgba = PANEL_COLOR_DOWN
+
+    def _on_release_style(self, *args):
+        self._color_instr.rgba = PANEL_COLOR
+
+
 class HomeScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
+
+        if os.path.isfile(BACKGROUND_FILE):
+            self.add_widget(
+                Image(
+                    source=BACKGROUND_FILE,
+                    fit_mode="cover",
+                    size_hint=(1, 1),
+                    pos_hint={"x": 0, "y": 0},
+                )
+            )
 
         main_layout = BoxLayout(
             orientation="vertical",
@@ -68,6 +129,7 @@ class HomeScreen(Screen):
         title = Label(
             text="Carters Lake Game Hub",
             font_size=32,
+            color=(1, 1, 1, 1),
             pos_hint={
                 "center_x": 0.5,
                 "center_y": 0.5,
@@ -75,7 +137,7 @@ class HomeScreen(Screen):
         )
         top_bar.add_widget(title)
 
-        admin_button = Button(
+        admin_button = PanelButton(
             text="Ranger / Admin",
             size_hint=(None, None),
             size=(150, 50),
@@ -94,6 +156,7 @@ class HomeScreen(Screen):
             Label(
                 text="Choose a Game",
                 font_size=20,
+                color=(1, 1, 1, 1),
                 size_hint_y=None,
                 height=35,
             )
@@ -101,10 +164,10 @@ class HomeScreen(Screen):
 
         self.game_grid = GridLayout(
             cols=2,
-            spacing=20,
-            padding=10,
+            spacing=[160, 20],
+            padding=[110, 10, 110, 10],
             size_hint_y=None,
-            row_default_height=300,
+            row_default_height=280,
             row_force_default=True,
         )
         self.game_grid.bind(
@@ -128,7 +191,8 @@ class HomeScreen(Screen):
         if not games:
             self.game_grid.add_widget(
                 Label(
-                    text="No installed games are currently shown."
+                    text="No installed games are currently shown.",
+                    color=(1, 1, 1, 1),
                 )
             )
 
@@ -136,13 +200,23 @@ class HomeScreen(Screen):
             game_card = BoxLayout(
                 orientation="vertical",
                 size_hint_y=None,
-                height=300,
-                spacing=5,
+                height=280,
+                spacing=0,
             )
 
             thumbnail_path = game_info.get(
                 "thumbnail_path", ""
             )
+
+            thumb_holder = AnchorLayout(
+                anchor_x="center",
+                anchor_y="bottom",
+            )
+            thumb_frame = BoxLayout(
+                size_hint=(0.67, 1),
+                padding=8,
+            )
+            add_rounded_background(thumb_frame, PANEL_COLOR)
 
             if os.path.isfile(thumbnail_path):
                 game_image = Image(
@@ -150,20 +224,26 @@ class HomeScreen(Screen):
                     fit_mode="contain",
                 )
             else:
-                game_image = Label(text="No Thumbnail")
+                game_image = Label(
+                    text="No Thumbnail",
+                    color=(1, 1, 1, 1),
+                )
 
-            game_button = Button(
+            thumb_frame.add_widget(game_image)
+            thumb_holder.add_widget(thumb_frame)
+
+            game_button = PanelButton(
                 text=game_info.get("name", "Unknown Game"),
                 size_hint_y=None,
-                height=65,
-                font_size=20,
+                height=58,
+                font_size=22,
             )
             game_button.bind(
                 on_release=lambda button, game=game_info:
                 self.open_game(game)
             )
 
-            game_card.add_widget(game_image)
+            game_card.add_widget(thumb_holder)
             game_card.add_widget(game_button)
             self.game_grid.add_widget(game_card)
 
