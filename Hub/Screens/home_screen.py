@@ -66,7 +66,7 @@ def add_rounded_background(widget, color, radius=PANEL_RADIUS):
         rect = RoundedRectangle(
             pos=widget.pos,
             size=widget.size,
-            radius=[radius],
+            radius=radius,
         )
 
     def update(*args):
@@ -87,7 +87,9 @@ class PanelButton(Button):
         super().__init__(**kwargs)
 
         self._color_instr = add_rounded_background(
-            self, PANEL_COLOR
+            self,
+            PANEL_COLOR,
+            radius=[0, 0, 8, 8],
         )
         self.bind(
             on_press=self._on_press_style,
@@ -138,14 +140,16 @@ class HomeScreen(Screen):
         top_bar.add_widget(title)
 
         admin_button = PanelButton(
-            text="Ranger / Admin",
+            text="",
             size_hint=(None, None),
-            size=(150, 50),
+            size=(150, 100),
             font_size=20,
-            pos_hint={
-                "right": 1,
-                "center_y": 0.5,
-            },
+            pos_hint={"x": 0.03, "top": 0.5},
+            background_normal="",
+            background_down="",
+            background_color=(0, 0, 0, 0),
+            color=(0, 0, 0, 0),
+            opacity=0,
         )
         admin_button.bind(on_release=self.open_admin)
 
@@ -164,8 +168,8 @@ class HomeScreen(Screen):
 
         self.game_grid = GridLayout(
             cols=2,
-            spacing=[160, 20],
-            padding=[110, 10, 110, 10],
+            spacing=[0, 20],
+            padding=[200, 0, 0, 0],
             size_hint_y=None,
             row_default_height=280,
             row_force_default=True,
@@ -213,16 +217,39 @@ class HomeScreen(Screen):
                 anchor_y="bottom",
             )
             thumb_frame = BoxLayout(
-                size_hint=(0.67, 1),
-                padding=8,
+                size_hint=(0.7, 1),
+                padding=[0,15,0,0],
             )
-            add_rounded_background(thumb_frame, PANEL_COLOR)
+            add_rounded_background(
+                thumb_frame,
+                PANEL_COLOR,
+                radius=[8, 8, 0, 0],
+            )
 
             if os.path.isfile(thumbnail_path):
                 game_image = Image(
                     source=thumbnail_path,
                     fit_mode="contain",
+                    allow_stretch=True,
                 )
+
+                from kivy.uix.behaviors import ButtonBehavior
+
+                class ClickableImage(ButtonBehavior, Image):
+                    pass
+
+                clickable_image = ClickableImage(
+                    source=thumbnail_path,
+                    fit_mode="contain",
+                )
+
+                clickable_image.bind(
+                    on_release=lambda instance, game=game_info:
+                    self.open_game(game)
+                )
+
+                game_image = clickable_image
+
             else:
                 game_image = Label(
                     text="No Thumbnail",
@@ -234,7 +261,7 @@ class HomeScreen(Screen):
 
             game_button = PanelButton(
                 text=game_info.get("name", "Unknown Game"),
-                size_hint_y=None,
+                size_hint=(0.7, None),
                 height=58,
                 font_size=22,
             )
@@ -244,7 +271,15 @@ class HomeScreen(Screen):
             )
 
             game_card.add_widget(thumb_holder)
-            game_card.add_widget(game_button)
+            button_holder = AnchorLayout(
+                anchor_x="center",
+                anchor_y="center",
+                size_hint_y=None,
+                height=58,
+            )
+
+            button_holder.add_widget(game_button)
+            game_card.add_widget(button_holder)
             self.game_grid.add_widget(game_card)
 
     def on_pre_enter(self, *args):
