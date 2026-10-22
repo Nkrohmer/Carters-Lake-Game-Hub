@@ -1,5 +1,7 @@
 """Directory settings, library health, and Ranger password changes."""
 
+from pathlib import Path
+from kivy.core.window import Window
 from kivy.clock import Clock
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
@@ -164,55 +166,58 @@ class KioskControlsPopup(Popup):
             )
 
     def browse(self, button):
-        content = BoxLayout(
-            orientation="vertical",
-            spacing=10,
-            padding=10,
-        )
+        """Open the native Windows folder picker above the launcher."""
+        root = None
+        previous_disabled = button.disabled
+        button.disabled = True
+        try:
+            # Imported on demand so missing Tk support does not break startup.
+            import tkinter as tk
+            from tkinter import filedialog
 
-        chooser = FileChooserListView(
-            path=str(DEFAULT_GAMES_DIR.parent),
-            dirselect=True,
-            multiselect=False,
-        )
-        content.add_widget(chooser)
+            start = Path(self.path_input.text.strip()).expanduser()
+            if not start.is_dir():
+                start = DEFAULT_GAMES_DIR
+            if not start.is_dir():
+                start = DEFAULT_GAMES_DIR.parent
+            if not start.is_dir():
+                start = Path.home()
 
-        content.add_widget(
-            wrapped_label(
-                "Open the desired folder, "
-                "then choose Use Open Folder."
+            # A hidden topmost owner keeps the native dialog above fullscreen Kivy.
+            # Run on the UI thread: Tk dialogs must not be opened by a worker.
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes('-topmost', True)
+            root.update_idletasks()
+            selected = filedialog.askdirectory(
+                parent=root,
+                title='Select the games directory',
+                initialdir=str(start),
+                mustexist=True,
             )
-        )
-
-        buttons = BoxLayout(
-            size_hint_y=None,
-            height=55,
-            spacing=10,
-        )
-
-        popup = Popup(
-            title="Choose games folder",
-            content=content,
-            size_hint=(0.95, 0.9),
-            auto_dismiss=False,
-        )
-
-        cancel = Button(text="Cancel")
-        cancel.bind(on_release=lambda b: popup.dismiss())
-
-        use = Button(text="Use Open Folder")
-
-        def select(b):
-            self.path_input.text = chooser.path
-            popup.dismiss()
-
-        use.bind(on_release=select)
-
-        buttons.add_widget(cancel)
-        buttons.add_widget(use)
-        content.add_widget(buttons)
-
-        popup.open()
+            if selected:
+                selected_path = Path(selected)
+                if not selected_path.is_dir():
+                    raise ValueError('The selected directory is no longer available.')
+                self.path_input.text = str(selected_path)
+                self.status.text = 'Folder selected. Choose Apply Directory to confirm the change.'
+            # Cancel leaves the existing path and saved preference unchanged.
+        except ImportError:
+            self.status.text = ('Native folder selection requires Python Tcl/Tk support. '
+                                'Enable Tcl/Tk in your Python installation, or type the folder path above.')
+        except Exception as error:
+            self.status.text = 'Could not open the folder picker: ' + str(error)
+        finally:
+            if root is not None:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+            button.disabled = previous_disabled
+            try:
+                Window.raise_window()
+            except Exception:
+                pass
 
     def apply_directory(self, button):
         chosen = self.path_input.text.strip()
