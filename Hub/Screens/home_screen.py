@@ -169,7 +169,7 @@ class HomeScreen(Screen):
         self.game_grid = GridLayout(
             cols=2,
             spacing=[0, 20],
-            padding=[200, 0, 0, 0],
+            padding=[0, 200, 0, 0],
             size_hint_y=None,
             row_default_height=280,
             row_force_default=True,
@@ -217,7 +217,7 @@ class HomeScreen(Screen):
                 anchor_y="bottom",
             )
             thumb_frame = BoxLayout(
-                size_hint=(0.7, 1),
+                size_hint=(.5, 1),
                 padding=[0,15,0,0],
             )
             add_rounded_background(
@@ -261,7 +261,7 @@ class HomeScreen(Screen):
 
             game_button = PanelButton(
                 text=game_info.get("name", "Unknown Game"),
-                size_hint=(0.7, None),
+                size_hint=(0.5, None),
                 height=58,
                 font_size=22,
             )
