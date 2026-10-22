@@ -14,11 +14,12 @@ from datetime import datetime
 
 from kivy.clock import Clock
 from kivy.core.window import Window
+from kivy.graphics import Color, RoundedRectangle
 from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
-from kivy.uix.image import AsyncImage
+from kivy.uix.image import AsyncImage, Image
 from kivy.uix.scrollview import ScrollView
 
 from analytics import save_game_session
@@ -36,6 +37,18 @@ EXIT_OVERLAY_SCRIPT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "exit_overlay.py",
 )
+
+HUB_DIR = os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))
+)
+BACKGROUND_FILE = os.path.join(
+    HUB_DIR, "assets", "temp_background_blur.png"
+)
+
+# Same look as the home screen buttons and panels.
+PANEL_COLOR = (0.10, 0.11, 0.13, 0.80)
+PANEL_COLOR_DOWN = (0.25, 0.27, 0.31, 0.90)
+PANEL_RADIUS = 8
 
 SHOW_EXIT_BUTTON_DELAY = 5
 BRING_TO_FRONT_INTERVAL = 1.0
@@ -139,6 +152,57 @@ def raise_window(hwnd):
 
 
 # ------------------------------------------------------------
+# PANEL STYLING (matches home_screen.py)
+# ------------------------------------------------------------
+
+def add_rounded_background(widget, color, radius=PANEL_RADIUS):
+    """Draw a rounded, colored rectangle behind a widget."""
+
+    with widget.canvas.before:
+        color_instr = Color(*color)
+        rect = RoundedRectangle(
+            pos=widget.pos,
+            size=widget.size,
+            radius=[radius] if isinstance(radius, (int, float)) else radius,
+        )
+
+    def update(*args):
+        rect.pos = widget.pos
+        rect.size = widget.size
+
+    widget.bind(pos=update, size=update)
+    return color_instr
+
+
+class PanelButton(Button):
+    """Flat, dark, semi-transparent rounded button."""
+
+    def __init__(self, **kwargs):
+        radius = kwargs.pop("radius", PANEL_RADIUS)
+        kwargs.setdefault("background_normal", "")
+        kwargs.setdefault("background_down", "")
+        kwargs.setdefault("background_color", (0, 0, 0, 0))
+        kwargs.setdefault("color", (1, 1, 1, 1))
+        super().__init__(**kwargs)
+
+        self._color_instr = add_rounded_background(
+            self,
+            PANEL_COLOR,
+            radius=radius,
+        )
+        self.bind(
+            on_press=self._on_press_style,
+            on_release=self._on_release_style,
+        )
+
+    def _on_press_style(self, *args):
+        self._color_instr.rgba = PANEL_COLOR_DOWN
+
+    def _on_release_style(self, *args):
+        self._color_instr.rgba = PANEL_COLOR
+
+
+# ------------------------------------------------------------
 # GAME DETAILS SCREEN
 # ------------------------------------------------------------
 
@@ -155,6 +219,17 @@ class GameDetailsScreen(Screen):
         self.overlay_process = None
         self.front_attempts = 0
 
+        # Blurred background image (same style as the home screen).
+        if os.path.isfile(BACKGROUND_FILE):
+            self.add_widget(
+                Image(
+                    source=BACKGROUND_FILE,
+                    fit_mode="cover",
+                    size_hint=(1, 1),
+                    pos_hint={"x": 0, "y": 0},
+                )
+            )
+
         main_layout = BoxLayout(
             orientation="vertical",
             padding=20,
@@ -168,7 +243,7 @@ class GameDetailsScreen(Screen):
             height=55,
         )
 
-        back_button = Button(
+        back_button = PanelButton(
             text="< Back",
             size_hint=(None, None),
             size=(150, 50),
@@ -185,6 +260,7 @@ class GameDetailsScreen(Screen):
         self.game_title = Label(
             text="Game Name",
             font_size=32,
+            color=(1, 1, 1, 1),
             size_hint_y=None,
             height=60,
         )
@@ -196,14 +272,23 @@ class GameDetailsScreen(Screen):
             fit_mode="contain",
         )
 
-        main_layout.add_widget(self.game_image)
+        image_frame = BoxLayout(
+            padding=10,
+            size_hint_x=0.5,
+            pos_hint={"center_x": 0.5},
+        )
+        add_rounded_background(image_frame, PANEL_COLOR)
+        image_frame.add_widget(self.game_image)
+
+        main_layout.add_widget(image_frame)
 
         # Game description.
         self.game_description = Label(
             text="Game description",
-            font_size=20,
+            font_size=30,
+            color=(1, 1, 1, 1),
             size_hint_y=None,
-            height=60,
+            height=40,
             halign="center",
             valign="middle",
         )
@@ -216,12 +301,13 @@ class GameDetailsScreen(Screen):
             texture_size=lambda label, size: setattr(
                 label,
                 "height",
-                max(60, size[1]),
+                max(20, size[1]),
+                
             ),
         )
 
         description_scroll = ScrollView(
-            size_hint_y=0.3,
+            size_hint_y=1,
             do_scroll_x=False,
         )
 
@@ -229,12 +315,20 @@ class GameDetailsScreen(Screen):
             self.game_description,
         )
 
-        main_layout.add_widget(description_scroll)
+        description_frame = BoxLayout(
+            size_hint=(0.5, 0.25),
+            pos_hint={"center_x": 0.5},
+            padding=30,
+        )
+        add_rounded_background(description_frame, PANEL_COLOR)
+        description_frame.add_widget(description_scroll)
+
+        main_layout.add_widget(description_frame)
 
         # Play button.
-        play_button = Button(
+        play_button = PanelButton(
             text="PLAY GAME",
-            size_hint=(0.55, None),
+            size_hint=(0.2, None),
             height=75,
             pos_hint={"center_x": 0.5},
             font_size=26,
@@ -250,12 +344,21 @@ class GameDetailsScreen(Screen):
                 "Leaderboard information will appear here."
             ),
             font_size=18,
+            color=(1, 1, 1, 1),
             size_hint_y=None,
             height=100,
             halign="center",
         )
 
-        main_layout.add_widget(self.leaderboard)
+        leaderboard_frame = BoxLayout(
+            size_hint=(0.3, None),
+            height=100,
+            pos_hint={"center_x": 0.5},
+        )
+        add_rounded_background(leaderboard_frame, PANEL_COLOR)
+        leaderboard_frame.add_widget(self.leaderboard)
+
+        #main_layout.add_widget(leaderboard_frame)
 
         self.add_widget(main_layout)
 
