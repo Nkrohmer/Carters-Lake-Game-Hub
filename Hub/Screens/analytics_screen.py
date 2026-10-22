@@ -1,14 +1,14 @@
 """Nature and water theme for the offline Ranger analytics dashboard."""
 from datetime import datetime
+from native_file_dialogs import choose_directory
 from threading import Thread
-from kivy.uix.filechooser import FileChooserListView
 from kivy.uix.textinput import TextInput
 from pathlib import Path
 import weakref
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.animation import Animation
-from kivy.graphics import Color, RoundedRectangle
+from kivy.graphics import Color, RoundedRectangle, Rectangle
 from kivy.metrics import dp
 from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
@@ -152,24 +152,63 @@ def press_feedback(button, normal_color):
     return button
 
 
+class RoundedActionButton(Button):
+    """Rounded canvas button sharing the dashboard's hover and press colors."""
+    def __init__(self, **kwargs):
+        kwargs.setdefault('background_color', FOREST)
+        kwargs.setdefault('color', WHITE)
+        kwargs.setdefault('font_size', dp(15))
+        kwargs.setdefault('halign', 'center')
+        kwargs.setdefault('valign', 'middle')
+        super().__init__(**kwargs)
+        # Replace the default rectangular skin, including its text drawing.
+        self.canvas.clear()
+        with self.canvas:
+            self._fill_color = Color(*self.background_color)
+            self._rounded_fill = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(12)])
+            self._text_color = Color(*self.color)
+            self._text_rectangle = Rectangle(texture=self.texture, size=self.texture_size)
+        self.bind(pos=self._draw_button, size=self._draw_button,
+                  background_color=self._draw_button, color=self._draw_button,
+                  disabled=self._draw_button, texture=self._draw_button,
+                  texture_size=self._draw_button)
+        press_feedback(self, self.background_color)
+        self._draw_button()
+
+    def _draw_button(self, *args):
+        self.text_size = (max(0, self.width - dp(18)), None)
+        shade = tuple(self.background_color)
+        self._fill_color.rgba = shade[:3] + (shade[3] * (0.45 if self.disabled else 1),)
+        self._rounded_fill.pos = self.pos
+        self._rounded_fill.size = self.size
+        self._rounded_fill.radius = [min(dp(12), self.height / 2)]
+        self._text_color.rgba = tuple(self.color[:3]) + (self.color[3] * (0.55 if self.disabled else 1),)
+        self._text_rectangle.texture = self.texture
+        self._text_rectangle.size = self.texture_size
+        self._text_rectangle.pos = (self.center_x - self.texture_size[0] / 2,
+                                    self.center_y - self.texture_size[1] / 2)
+
+
 def action_button(text, callback, color=FOREST, **kwargs):
-    button = Button(text=text, font_size=dp(15), color=WHITE,
+    button = RoundedActionButton(text=text, font_size=dp(15), color=WHITE,
                     background_normal='', background_down='',
                     background_color=color, **kwargs)
-    press_feedback(button, color)
     button.bind(on_release=callback)
     return button
 
 
-class FilterOption(SpinnerOption):
+class RoundedSpinner(Spinner, RoundedActionButton):
+    """Keep normal Spinner behavior while using the rounded button canvas."""
+    pass
+
+
+class FilterOption(SpinnerOption, RoundedActionButton):
     def __init__(self, **kwargs):
+        kwargs.setdefault('background_color', WATER)
         super().__init__(**kwargs)
-        self.background_normal = ''
-        self.background_color = WATER
         self.color = WHITE
         self.height = dp(48)
         self.font_size = dp(15)
-        press_feedback(self, WATER)
 
 
 class UsageBar(Widget):
@@ -248,10 +287,9 @@ class AnalyticsScreen(Screen):
         for title, default, values in definitions:
             column = BoxLayout(orientation='vertical', spacing=dp(5))
             column.add_widget(text_label(title, 13, MUTED, size_hint_y=None, height=dp(22)))
-            spinner = Spinner(text=default, values=values, option_cls=FilterOption,
+            spinner = RoundedSpinner(text=default, values=values, option_cls=FilterOption,
                               background_normal='', background_color=WATER,
                               color=WHITE, font_size=dp(14))
-            press_feedback(spinner, WATER)
             spinner.bind(text=self.apply_filters)
             filters.append(spinner)
             column.add_widget(spinner)
@@ -546,10 +584,6 @@ class AnalyticsScreen(Screen):
         state = {'pdf': None, 'closed': False, 'saving': False}
         content = BoxLayout(orientation='vertical', spacing=dp(10), padding=dp(14))
         background(content, SURFACE)
-        content.add_widget(text_label(
-            f'Report preview - {len(sessions)} matching sessions. The full page fits below. '
-            'Close and change Analytics filters to change the selection.',
-            14, size_hint_y=None, height=dp(52)))
         # Keep the image inside the available space instead of sizing it by width.
         preview_area = BoxLayout(padding=dp(6))
         preview = Image(fit_mode='contain')
@@ -573,26 +607,19 @@ class AnalyticsScreen(Screen):
         popup.bind(on_dismiss=discard)
 
         def browse(b):
-            layout = BoxLayout(orientation='vertical', spacing=dp(10), padding=dp(12))
-            start = Path(folder.text).expanduser()
-            if not start.is_dir():
-                start = Path(__file__).resolve().parent.parent
-            chooser = FileChooserListView(path=str(start), dirselect=True)
-            layout.add_widget(chooser)
-            row = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10))
-            picker = Popup(title='Open the desired folder, then choose Use Open Folder',
-                           content=layout, size_hint=(.95, .9), auto_dismiss=False)
-            def choose(b):
-                folder.text = chooser.path
-                picker.dismiss()
-            row.add_widget(action_button('Cancel', lambda b: picker.dismiss()))
-            row.add_widget(action_button('Use Open Folder', choose))
-            layout.add_widget(row)
-            picker.open()
-        browse_button = action_button('Browse', browse)
+            b.disabled = True
+            try:
+                selected = choose_directory(folder.text.strip(), 'Choose report save location')
+                if selected:
+                    folder.text = selected
+            except Exception as error:
+                status.text = 'Could not choose save location: ' + str(error)
+            finally:
+                b.disabled = False
+        browse_button = action_button('Save Location', browse)
 
         def busy(value):
-            rebuild.disabled = browse_button.disabled = close.disabled = value
+            browse_button.disabled = close.disabled = value
             folder.disabled = value
             save.disabled = value or state['pdf'] is None
 
@@ -608,11 +635,26 @@ class AnalyticsScreen(Screen):
                     if error:
                         raise RuntimeError(error)
                     # Texture creation belongs on Kivy's UI thread.
-                    preview.texture = CoreImage(BytesIO(png_bytes), ext='png', nocache=True).texture
+                    if not png_bytes:
+                        raise ValueError('The PDF renderer returned no preview image.')
+                    rendered = CoreImage(BytesIO(png_bytes), ext='png', nocache=True)
+                    if rendered.texture is None:
+                        raise ValueError('Kivy could not create a preview texture from the rendered PDF.')
+                    preview.texture = rendered.texture
                     state['pdf'] = pdf_bytes
                     status.text = 'Preview ready. Nothing has been saved yet. Choose Save PDF to keep this exact report.'
                 except Exception as problem:
+                    state['pdf'] = None
                     status.text = 'Could not show preview: ' + str(problem)
+                    error_content = BoxLayout(orientation='vertical', padding=dp(18), spacing=dp(14))
+                    background(error_content, SURFACE)
+                    error_content.add_widget(text_label('The PDF preview could not be displayed.\n\n' + str(problem)
+                                                        + '\n\nClose the report and reopen it after correcting the issue.', 16))
+                    error_popup = Popup(title='Report preview unavailable', content=error_content,
+                                        size_hint=(.85, .6), auto_dismiss=False)
+                    error_content.add_widget(action_button('OK', lambda b: error_popup.dismiss(),
+                                                           size_hint_y=None, height=dp(48)))
+                    error_popup.open()
                 finally:
                     busy(False)
             def work():
@@ -672,10 +714,9 @@ class AnalyticsScreen(Screen):
                                     finished(result, message), 0)
             Thread(target=work, daemon=True).start()
 
-        rebuild = action_button('Preview', build)
         save = action_button('Save PDF', save_pdf, color=TEAL)
         save.disabled = True
-        for item in (browse_button, close, rebuild, save):
+        for item in (browse_button, close, save):
             buttons.add_widget(item)
         content.add_widget(buttons)
         popup.open()

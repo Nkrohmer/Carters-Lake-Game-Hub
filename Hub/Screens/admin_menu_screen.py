@@ -9,11 +9,11 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.spinner import Spinner
 from kivy.uix.image import Image
+from kivy.uix.widget import Widget
 from analytics import load_sessions
 from game_loader import load_games
 from game_management import set_hidden
 from hub_config import get_games_directory
-from Screens.kiosk_controls import KioskControlsPopup
 from Screens.analytics_screen import (
     INK, MUTED, WATER, TEAL, FOREST, PAPER, SURFACE, WHITE, PALE,
     DANGER, LOGO_PATH, background, text_label, action_button,
@@ -37,6 +37,7 @@ class AdminMenuScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.quick_games = {}
+        self.games_open = True
         background(self, PAPER, 0)
         root = BoxLayout(orientation='vertical', padding=dp(20), spacing=dp(16))
         header = BoxLayout(padding=dp(16), spacing=dp(14), size_hint_y=None, height=dp(100))
@@ -92,25 +93,22 @@ class AdminMenuScreen(Screen):
         settings_panel.add_widget(self.library_summary)
         self.directory_label = text_label('', 14, MUTED, size_hint_y=None, height=dp(66))
         settings_panel.add_widget(self.directory_label)
-        settings_panel.add_widget(text_label('QUICK VISIBILITY', 12, MUTED, size_hint_y=None, height=dp(24)))
-        self.game_picker = Spinner(text='No games available', values=(), option_cls=FilterOption,
-                                   background_normal='', background_color=WATER, color=WHITE,
-                                   font_size=dp(14), size_hint_y=None, height=dp(48))
-        press_feedback(self.game_picker, WATER)
-        self.game_picker.bind(text=self.update_quick_toggle)
-        settings_panel.add_widget(self.game_picker)
-        self.visibility_button = action_button('Hide / Show Selected Game', self.toggle_selected,
-                                                size_hint_y=None, height=dp(48))
-        settings_panel.add_widget(self.visibility_button)
+        self.games_toggle = action_button('Current Games  v', self.toggle_game_list,
+                                           color=WATER, size_hint_y=None, height=dp(48))
+        settings_panel.add_widget(self.games_toggle)
+        self.games_list = BoxLayout(orientation='vertical', spacing=dp(6), size_hint_y=None)
+        self.games_list.bind(minimum_height=self.games_list.setter('height'))
+        self.games_scroll = ScrollView(do_scroll_x=False, size_hint_y=None, height=dp(280))
+        self.games_scroll.add_widget(self.games_list)
+        settings_panel.add_widget(self.games_scroll)
         quick_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(48))
         quick_row.add_widget(action_button('Refresh Games', self.refresh_games, color=TEAL))
         quick_row.add_widget(action_button('Arrange Games', self.arrange_games))
-        settings_panel.add_widget(quick_row)
-        settings_panel.add_widget(action_button('Directory / Library Health', self.open_directory,
-                                                size_hint_y=None, height=dp(48)))
-        self.quick_status = text_label('Select a game to hide or show it. Changes require confirmation.',
-                                       13, MUTED)
+        self.quick_status = text_label('Expand Current Games, then use Edit or Hide/Show on any row.',
+                                       13, MUTED, size_hint_y=None, height=dp(48))
         settings_panel.add_widget(self.quick_status)
+        settings_panel.add_widget(Widget())  # Keep the main actions together at the bottom.
+        settings_panel.add_widget(quick_row)
         settings_panel.add_widget(action_button('Open Full Settings  >', self.open_settings,
                                                 size_hint_y=None, height=dp(54)))
         self.options.add_widget(settings_panel)
@@ -150,7 +148,7 @@ class AdminMenuScreen(Screen):
         self.options.cols = 1 if narrow else 2
         # Fill tall screens, while allowing scrolling on smaller displays.
         available = self.scroll.height - dp(186)
-        panel_height = max(dp(800), available)
+        panel_height = max(dp(700) + self.games_scroll.height, available)
         self.options.height = panel_height * 2 + dp(20) if narrow else panel_height
         self.header_title.font_size = dp(22 if narrow else 28)
 
@@ -180,35 +178,57 @@ class AdminMenuScreen(Screen):
         self.refresh_library_preview()
 
     def refresh_library_preview(self):
+        self.games_list.clear_widgets()
         try:
             games = load_games(include_hidden=True, require_executable=False)
             shown = load_games()
-            self.quick_games = {game['name'] + ' (' + Path(game['folder']).name + ')': game for game in games}
-            previous = self.game_picker.text
-            self.game_picker.values = tuple(self.quick_games)
-            self.game_picker.disabled = not games
-            self.game_picker.text = previous if previous in self.quick_games else next(iter(self.quick_games), 'No games available')
+            self.quick_games = {game['folder']: game for game in games}
             hidden = sum(game.get('hidden') is True for game in games)
             self.library_summary.text = f'{len(shown)} games shown on Home / {hidden} hidden\n{len(games)} valid game entries found'
             self.directory_label.text = 'Games directory:\n' + str(get_games_directory())
+            for game in games:
+                row = BoxLayout(spacing=dp(8), padding=(dp(10), dp(6)), size_hint_y=None, height=dp(76))
+                background(row, PAPER, 10)
+                title = BoxLayout(orientation='vertical', spacing=dp(2))
+                title.add_widget(text_label(game['name'], 15, bold=True, shorten=True, shorten_from='right'))
+                title.add_widget(text_label(Path(game['folder']).name, 11, MUTED, shorten=True, shorten_from='right'))
+                row.add_widget(title)
+                status = 'Hidden' if game.get('hidden') is True else ('Shown' if game['installed'] else 'Missing build')
+                badge = BoxLayout(size_hint_x=None, width=dp(90), padding=dp(4))
+                background(badge, SURFACE, 8)
+                badge.add_widget(text_label(status, 12, FOREST if status == 'Shown' else MUTED))
+                row.add_widget(badge)
+                row.add_widget(action_button('Edit', lambda b, g=game: self.edit_game(g),
+                                              color=TEAL, size_hint_x=None, width=dp(62)))
+                row.add_widget(action_button('Show' if game.get('hidden') is True else 'Hide',
+                                              lambda b, g=game: self.toggle_game(g),
+                                              size_hint_x=None, width=dp(62)))
+                self.games_list.add_widget(row)
+            if not games:
+                self.games_list.add_widget(text_label('No valid games found. Open Full Settings to check the library.',
+                                                       14, MUTED, size_hint_y=None, height=dp(76)))
         except (OSError, ValueError):
             self.quick_games = {}
-            self.game_picker.values = ()
-            self.game_picker.text = 'No games available'
-            self.game_picker.disabled = True
-            self.library_summary.text = 'Library unavailable. Open Directory / Library Health.'
+            self.library_summary.text = 'Library unavailable. Open Full Settings to check the library.'
             self.directory_label.text = 'Check the saved games directory.'
-        self.update_quick_toggle()
+        self.update_game_list_size()
 
-    def update_quick_toggle(self, *args):
-        game = self.quick_games.get(self.game_picker.text)
-        self.visibility_button.disabled = game is None
-        self.visibility_button.text = ('Show Selected Game' if game.get('hidden') is True else 'Hide Selected Game') if game else 'No Game Selected'
+    def toggle_game_list(self, button):
+        self.games_open = not self.games_open
+        self.update_game_list_size()
 
-    def toggle_selected(self, button):
-        game = self.quick_games.get(self.game_picker.text)
-        if not game:
-            return
+    def update_game_list_size(self):
+        self.games_toggle.text = f'Current Games ({len(self.quick_games)})  ' + ('v' if self.games_open else '>')
+        self.games_scroll.height = min(dp(460), max(dp(76), len(self.quick_games) * dp(82))) if self.games_open else 0
+        self.games_scroll.opacity = 1 if self.games_open else 0
+        self.games_scroll.disabled = not self.games_open
+        self.resize_layout()
+
+    def edit_game(self, game):
+        # Open the existing editor directly, without navigating away.
+        self.manager.get_screen('settings').edit(game)
+
+    def toggle_game(self, game):
         hidden = game.get('hidden') is not True
         settings = self.manager.get_screen('settings')
         def apply():
@@ -226,16 +246,11 @@ class AdminMenuScreen(Screen):
         self.manager.get_screen('home').create_game_cards()
         self.manager.get_screen('settings').refresh()
         self.refresh_library_preview()
-        self.quick_status.text = 'Game library refreshed. Open Directory / Library Health for missing-file details.'
+        self.quick_status.text = 'Game library refreshed. Open Full Settings for library health details.'
 
     def arrange_games(self, button):
-        self.open_settings(button)
+        # Open the shared popup without leaving this dashboard.
         self.manager.get_screen('settings').arrange_games(button)
-
-    def open_directory(self, button):
-        controls = KioskControlsPopup(owner=self.manager.get_screen('settings'))
-        controls.bind(on_dismiss=lambda *args: self.refresh_library_preview())
-        controls.open()
 
     def open_analytics(self, button):
         self.manager.transition.direction = 'left'

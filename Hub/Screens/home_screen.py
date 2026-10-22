@@ -283,6 +283,8 @@ class HomeScreen(Screen):
             self.game_grid.add_widget(game_card)
 
     def on_pre_enter(self, *args):
+        # Returning to the public launcher ends the Ranger display session.
+        self.manager.ranger_password = None
         self.create_game_cards()
 
     def open_game(self, game_info):
@@ -460,6 +462,9 @@ class HomeScreen(Screen):
 
         # Accept the old format and the new salted-hash format.
         if verify_password_entry(self.entry, password):
+            # Keep the verified value in memory for the active Ranger session.
+            # Passwords on disk remain hashed after changes.
+            self.manager.ranger_password = self.entry
             self.save_lockout_state(0, 0)
             self.close_admin_popup()
             self.manager.transition.direction = "left"
