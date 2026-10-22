@@ -285,10 +285,10 @@ class GameDetailsScreen(Screen):
         # Game description.
         self.game_description = Label(
             text="Game description",
-            font_size=20,
+            font_size=30,
             color=(1, 1, 1, 1),
             size_hint_y=None,
-            height=60,
+            height=40,
             halign="center",
             valign="middle",
         )
@@ -301,7 +301,8 @@ class GameDetailsScreen(Screen):
             texture_size=lambda label, size: setattr(
                 label,
                 "height",
-                max(60, size[1]),
+                max(20, size[1]),
+                
             ),
         )
 
@@ -317,7 +318,7 @@ class GameDetailsScreen(Screen):
         description_frame = BoxLayout(
             size_hint=(0.5, 0.3),
             pos_hint={"center_x": 0.5},
-            padding=10,
+            padding=30,
         )
         add_rounded_background(description_frame, PANEL_COLOR)
         description_frame.add_widget(description_scroll)
@@ -357,7 +358,7 @@ class GameDetailsScreen(Screen):
         add_rounded_background(leaderboard_frame, PANEL_COLOR)
         leaderboard_frame.add_widget(self.leaderboard)
 
-        main_layout.add_widget(leaderboard_frame)
+        #main_layout.add_widget(leaderboard_frame)
 
         self.add_widget(main_layout)
 
