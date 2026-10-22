@@ -17,6 +17,7 @@ from Screens.admin_menu_screen import AdminMenuScreen
 from Screens.analytics_screen import AnalyticsScreen
 from Screens.settings_screen import SettingsScreen
 
+Config.set('input', 'mouse', 'mouse,disable_multitouch')
 
 class CartersLakeApp(App):
 
