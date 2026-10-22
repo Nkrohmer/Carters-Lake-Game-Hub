@@ -316,7 +316,7 @@ class GameDetailsScreen(Screen):
         )
 
         description_frame = BoxLayout(
-            size_hint=(0.5, 0.3),
+            size_hint=(0.5, 0.25),
             pos_hint={"center_x": 0.5},
             padding=30,
         )
