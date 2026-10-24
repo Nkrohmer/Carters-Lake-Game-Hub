@@ -13,12 +13,27 @@ from kivy.uix.widget import Widget
 from analytics import load_sessions
 from game_loader import load_games
 from game_management import set_hidden
+from library_health import inspect_library
 from hub_config import get_games_directory
 from Screens.analytics_screen import (
     INK, MUTED, WATER, TEAL, FOREST, PAPER, SURFACE, WHITE, PALE,
     DANGER, LOGO_PATH, background, text_label, action_button,
     press_feedback, FilterOption, UsageBar,
 )
+
+
+def quick_health_status(game, entries, scan_error):
+    """Keep file health separate from whether a Ranger hid the game."""
+    if scan_error:
+        return 'Check unavailable', False
+    entry = entries.get(Path(game['folder']).name)
+    if entry is None:
+        return 'Not checked', False
+    if not game['installed']:
+        return 'Missing build', False
+    if entry['issues']:
+        return 'Needs attention', False
+    return 'Healthy', True
 
 
 def analytics_snapshot(sessions):
@@ -104,7 +119,7 @@ class AdminMenuScreen(Screen):
         quick_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(48))
         quick_row.add_widget(action_button('Refresh Games', self.refresh_games, color=TEAL))
         quick_row.add_widget(action_button('Arrange Games', self.arrange_games))
-        self.quick_status = text_label('Expand Current Games, then use Edit or Hide/Show on any row.',
+        self.quick_status = text_label('File health is shown for each game. Use Hide/Show to change Home visibility.',
                                        13, MUTED, size_hint_y=None, height=dp(48))
         settings_panel.add_widget(self.quick_status)
         settings_panel.add_widget(Widget())  # Keep the main actions together at the bottom.
@@ -182,6 +197,8 @@ class AdminMenuScreen(Screen):
         try:
             games = load_games(include_hidden=True, require_executable=False)
             shown = load_games()
+            report = inspect_library()
+            health_entries = {entry['folder']: entry for entry in report['entries']}
             self.quick_games = {game['folder']: game for game in games}
             hidden = sum(game.get('hidden') is True for game in games)
             self.library_summary.text = f'{len(shown)} games shown on Home / {hidden} hidden\n{len(games)} valid game entries found'
@@ -193,16 +210,14 @@ class AdminMenuScreen(Screen):
                 title.add_widget(text_label(game['name'], 15, bold=True, shorten=True, shorten_from='right'))
                 title.add_widget(text_label(Path(game['folder']).name, 11, MUTED, shorten=True, shorten_from='right'))
                 row.add_widget(title)
-                status = 'Hidden' if game.get('hidden') is True else ('Shown' if game['installed'] else 'Missing build')
-                badge = BoxLayout(size_hint_x=None, width=dp(90), padding=dp(4))
+                status, healthy = quick_health_status(game, health_entries, report['error'])
+                badge = BoxLayout(size_hint_x=None, width=dp(140), padding=dp(4))
                 background(badge, SURFACE, 8)
-                badge.add_widget(text_label(status, 12, FOREST if status == 'Shown' else MUTED))
+                badge.add_widget(text_label(status, 14, FOREST if healthy else DANGER, bold=True))
                 row.add_widget(badge)
-                row.add_widget(action_button('Edit', lambda b, g=game: self.edit_game(g),
-                                              color=TEAL, size_hint_x=None, width=dp(62)))
                 row.add_widget(action_button('Show' if game.get('hidden') is True else 'Hide',
                                               lambda b, g=game: self.toggle_game(g),
-                                              size_hint_x=None, width=dp(62)))
+                                              size_hint_x=None, width=dp(90)))
                 self.games_list.add_widget(row)
             if not games:
                 self.games_list.add_widget(text_label('No valid games found. Open Full Settings to check the library.',
