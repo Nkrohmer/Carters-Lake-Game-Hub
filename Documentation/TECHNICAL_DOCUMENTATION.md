@@ -2,13 +2,26 @@
 
 ## Technical Documentation
 
-Updated October 6, 2026.
+Updated October 24, 2026.
 
 This document explains the current structure and functionality of the Carters Lake Game Hub. It is intended to help current and future students understand how the project works, why certain design decisions were made, and how the system can be expanded later.
 
 The Game Hub is being developed as an offline touchscreen kiosk. Visitors can choose a game, view its information, and launch it. Rangers/Admins can view anonymous game usage information through a separate menu.
 
 The descriptions below reflect the current project files. Authentication, game management, and final kiosk deployment are still future work.
+
+Device Specifications
+
+Device: EloPOS / Windows I-Series
+Operating System: Windows 10 IoT Enterprise 64-bit
+Image Revision: D
+Motherboard/Chipset: H310/Q370
+Processor: Intel(R) Core(TM) i3-8100T CPU @ 3.10 GHz
+RAM: 8.00 GB (7.87 GB usable)
+System Type: 64-bit operating system, x64-based processor
+Touch: 10-point touch support
+Resolution: 1920 × 1080
+Available Storage: Approximately 71.1 GB free
 
 ## 1. Current Project Structure
 
