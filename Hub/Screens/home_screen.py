@@ -191,7 +191,7 @@ class HomeScreen(Screen):
     def create_game_cards(self):
         self.game_grid.clear_widgets()
         games = load_games()
-
+        
         if not games:
             self.game_grid.add_widget(
                 Label(
@@ -288,6 +288,7 @@ class HomeScreen(Screen):
         self.create_game_cards()
 
     def open_game(self, game_info):
+        self.manager.transition.direction = "left"
         details_screen = self.manager.get_screen("details")
         details_screen.show_game(game_info)
         self.manager.current = "details"
