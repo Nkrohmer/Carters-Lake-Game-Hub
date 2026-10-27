@@ -108,15 +108,13 @@ class HomeScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-        if os.path.isfile(BACKGROUND_FILE):
-            self.add_widget(
-                Image(
-                    source=BACKGROUND_FILE,
-                    fit_mode="cover",
-                    size_hint=(1, 1),
-                    pos_hint={"x": 0, "y": 0},
-                )
-            )
+        self.background_image = Image(
+            source=BACKGROUND_FILE,
+            fit_mode="cover",
+            size_hint=(1, 1),
+            pos_hint={"x": 0, "y": 0},
+        )
+        self.add_widget(self.background_image)
 
         main_layout = BoxLayout(
             orientation="vertical",
@@ -140,21 +138,7 @@ class HomeScreen(Screen):
         )
         top_bar.add_widget(title)
 
-        admin_button = PanelButton(
-            text="",
-            size_hint=(None, None),
-            size=(150, 100),
-            font_size=20,
-            pos_hint={"x": 0.03, "top": 0.5},
-            background_normal="",
-            background_down="",
-            background_color=(0, 0, 0, 0),
-            color=(0, 0, 0, 0),
-            opacity=0,
-        )
-        admin_button.bind(on_release=self.open_admin)
-
-        top_bar.add_widget(admin_button)
+       
         main_layout.add_widget(top_bar)
 
         main_layout.add_widget(
@@ -203,6 +187,68 @@ class HomeScreen(Screen):
 
         self.create_game_cards()
         self.add_widget(main_layout)
+
+        
+        self.admin_overlay = FloatLayout(
+            size_hint=(1, 1),
+        )
+        self.add_widget(self.admin_overlay)
+
+        self.admin_button = PanelButton(
+            text="",
+            size_hint=(None, None),
+            size=(150, 100),
+            opacity=1,
+            background_normal="",
+            background_down="",
+            background_color=(0, 0, 0, 0),
+            color=(0, 0, 0, 0),
+        )
+        self.admin_button.bind(on_release=self.open_admin)
+        self.admin_overlay.add_widget(self.admin_button)
+
+        self.background_image.bind(
+            pos=self.update_admin_position,
+            size=self.update_admin_position,
+        )
+        self.bind(
+            size=self.update_admin_position,
+        )
+        Clock.schedule_once(self.update_admin_position, 0)
+
+    
+    def update_admin_position(self, *args):
+        image = self.background_image
+        button = self.admin_button
+
+        if not image.texture:
+            return
+        image_width, image_height = image.texture.size
+        if not image_width or not image_height or not image.width or not image.height:
+            return
+
+        scale = max(
+            image.width / image_width,
+            image.height / image_height,
+        )
+
+        displayed_width = image_width * scale
+        displayed_height = image_height * scale
+
+        crop_x = (displayed_width - image.width) / 2
+        crop_y = (displayed_height - image.height) / 2
+
+        # Use to position the button relative to the background image.
+        image_x = 0.0755
+        image_y = 0.9
+
+        button.center_x = (
+            image.x + image_x * displayed_width - crop_x
+        )
+        button.center_y = (
+            image.y + image_y * displayed_height - crop_y
+        )
+
 
     def create_game_cards(self):
         self.game_grid.clear_widgets()
