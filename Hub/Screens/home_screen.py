@@ -394,7 +394,7 @@ class HomeScreen(Screen):
             for key in row_keys:
                 key_button = Button(
                     text=key,
-                    font_size=24,
+                    font_size=40,
                 )
                 key_button.bind(
                     on_release=lambda b:
