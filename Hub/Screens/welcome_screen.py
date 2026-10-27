@@ -15,8 +15,8 @@ BACKGROUND_CANDIDATES = [
     os.path.join(_HUB_DIR, "assets", "home_background.png")
 ]
 
-BUTTON_FILL = (0.02, 0.07, 0.11, 0)
-BUTTON_FILL_PRESSED = (0.08, 0.17, 0.25, 0)
+BUTTON_FILL = (0.02, 0.07, 0.11, 0.92)
+BUTTON_FILL_PRESSED = (0.08, 0.17, 0.25, 0.92)
   
 
 def find_background():
@@ -99,6 +99,7 @@ class WelcomeScreen(Screen):
             radius_ratio=0.5,
             size_hint=(0.098, 0.1),
             pos_hint={"center_x": 0.078, "center_y": .915},
+            opacity=0,
         )
         self.admin_button.font_scale = 0.42
         self.admin_button._color.rgba = (0, 0, 0, 0)

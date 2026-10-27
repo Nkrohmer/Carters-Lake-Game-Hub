@@ -216,6 +216,18 @@ class HomeScreen(Screen):
         )
         Clock.schedule_once(self.update_admin_position, 0)
 
+    # Inactivity timer to return to welcome screen after 60 seconds of inactivity.
+    def reset_inactivity_timer(self, *args):
+        Clock.unschedule(self.return_to_welcome)
+
+        if self.manager and self.manager.current == "home":
+            Clock.schedule_once(self.return_to_welcome, 60)
+
+
+    def return_to_welcome(self, dt):
+        if self.manager and self.manager.current == "home":
+            self.manager.transition.direction = "right"
+            self.manager.current = "welcome"
     
     def update_admin_position(self, *args):
         image = self.background_image
@@ -348,6 +360,15 @@ class HomeScreen(Screen):
         # Returning to the public launcher ends the Ranger display session.
         self.manager.ranger_password = None
         self.create_game_cards()
+
+    # Inactivity timer.
+    def on_enter(self, *args):
+        self.reset_inactivity_timer()
+    def on_leave(self, *args):
+        Clock.unschedule(self.return_to_welcome)
+    def on_touch_down(self, touch):
+        self.reset_inactivity_timer()
+        return super().on_touch_down(touch)
 
     def open_game(self, game_info):
         self.manager.transition.direction = "left"
