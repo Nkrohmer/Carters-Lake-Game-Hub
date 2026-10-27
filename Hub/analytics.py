@@ -8,206 +8,126 @@ import csv
 import uuid
 
 
+FIELDNAMES = [
+    "Session ID",
+    "Game Name",
+    "Player Type",
+    "Age",
+    "Player Code",
+    "Start Time",
+    "End Time",
+    "Duration Seconds",
+]
+
+
 def get_analytics_file():
+    project_folder = os.path.dirname(os.path.abspath(__file__))
+    data_folder = os.path.join(project_folder, "data")
+    os.makedirs(data_folder, exist_ok=True)
+    return os.path.join(data_folder, "analytics.csv")
 
-    project_folder = os.path.dirname(
-        os.path.abspath(__file__)
-    )
 
-    data_folder = os.path.join(
-        project_folder,
-        "data"
-    )
+def _rewrite_sessions(sessions):
+    """Write all sessions using the current schema."""
+    analytics_file = get_analytics_file()
+    with open(analytics_file, "w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=FIELDNAMES)
+        writer.writeheader()
+        for session in sessions:
+            writer.writerow({
+                field: session.get(field, "")
+                for field in FIELDNAMES
+            })
 
-    # Create the data folder if it does not exist yet.
-    os.makedirs(
-        data_folder,
-        exist_ok=True
-    )
 
-    return os.path.join(
-        data_folder,
-        "analytics.csv"
-    )
+def _migrate_csv_if_needed():
+    """Preserve older sessions while adding any newly introduced columns."""
+    analytics_file = get_analytics_file()
+    if not os.path.isfile(analytics_file):
+        return
+
+    try:
+        with open(analytics_file, "r", newline="", encoding="utf-8") as file:
+            reader = csv.DictReader(file)
+            existing_fields = reader.fieldnames or []
+            sessions = list(reader)
+
+        if existing_fields != FIELDNAMES:
+            _rewrite_sessions(sessions)
+    except (OSError, csv.Error) as error:
+        raise RuntimeError(f"Could not prepare analytics CSV: {error}") from error
 
 
 def save_game_session(
     game_name,
     start_time,
     end_time,
-    duration
+    duration,
+    player_type="",
+    age="",
+    player_code="",
 ):
-
+    """Append one completed session, including optional visitor attributes."""
     analytics_file = get_analytics_file()
+    _migrate_csv_if_needed()
 
-    file_exists = os.path.isfile(
-        analytics_file
-    )
+    session = {
+        "Session ID": str(uuid.uuid4()),
+        "Game Name": game_name,
+        "Player Type": player_type,
+        "Age": age,
+        "Player Code": player_code,
+        "Start Time": start_time,
+        "End Time": end_time,
+        "Duration Seconds": duration,
+    }
 
-    # Give each session its own ID for editing or deletion later.
-    session_id = str(uuid.uuid4())
-
-    with open(
-        analytics_file,
-        "a",
-        newline="",
-        encoding="utf-8"
-    ) as file:
-
-        writer = csv.writer(file)
-
+    file_exists = os.path.isfile(analytics_file) and os.path.getsize(analytics_file) > 0
+    with open(analytics_file, "a", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=FIELDNAMES)
         if not file_exists:
-            writer.writerow([
-                "Session ID",
-                "Game Name",
-                "Start Time",
-                "End Time",
-                "Duration Seconds"
-            ])
+            writer.writeheader()
+        writer.writerow(session)
 
-        writer.writerow([
-            session_id,
-            game_name,
-            start_time,
-            end_time,
-            duration
-        ])
-
-    print(
-        "Analytics session saved:",
-        game_name
-    )
+    print("Analytics session saved:", game_name)
 
 
 def load_sessions():
-
     analytics_file = get_analytics_file()
-
     if not os.path.isfile(analytics_file):
         return []
 
     sessions = []
-
     try:
-        with open(
-            analytics_file,
-            "r",
-            newline="",
-            encoding="utf-8"
-        ) as file:
-
+        with open(analytics_file, "r", newline="", encoding="utf-8") as file:
             reader = csv.DictReader(file)
-
             for row in reader:
                 sessions.append(row)
-
     except Exception as error:
-        print(
-            "Could not read analytics:",
-            error
-        )
+        print("Could not read analytics:", error)
 
     return sessions
 
 
 def delete_session(session_id):
-
     analytics_file = get_analytics_file()
-
     if not os.path.isfile(analytics_file):
         return
 
-    sessions = load_sessions()
-
-    # Keep every session except the one being deleted.
-    remaining_sessions = []
-
-    for session in sessions:
-
-        if session.get("Session ID") != session_id:
-            remaining_sessions.append(session)
-
-    write_sessions(remaining_sessions)
-
-    print(
-        "Analytics session deleted:",
-        session_id
-    )
+    remaining_sessions = [
+        session for session in load_sessions()
+        if session.get("Session ID") != session_id
+    ]
+    _rewrite_sessions(remaining_sessions)
+    print("Analytics session deleted:", session_id)
 
 
 def clear_all_sessions():
-
-    analytics_file = get_analytics_file()
-
-    # Keep the CSV and its headings, but remove all session rows.
-    with open(
-        analytics_file,
-        "w",
-        newline="",
-        encoding="utf-8"
-    ) as file:
-
-        writer = csv.writer(file)
-
-        writer.writerow([
-            "Session ID",
-            "Game Name",
-            "Start Time",
-            "End Time",
-            "Duration Seconds"
-        ])
-
+    """Keep the current CSV schema but remove all session rows."""
+    _rewrite_sessions([])
     print("All analytics sessions cleared.")
 
 
 def write_sessions(sessions):
-
-    analytics_file = get_analytics_file()
-
-    # Rewrite the CSV after an individual session is removed.
-    with open(
-        analytics_file,
-        "w",
-        newline="",
-        encoding="utf-8"
-    ) as file:
-
-        field_names = [
-            "Session ID",
-            "Game Name",
-            "Start Time",
-            "End Time",
-            "Duration Seconds"
-        ]
-
-        writer = csv.DictWriter(
-            file,
-            fieldnames=field_names
-        )
-
-        writer.writeheader()
-
-        for session in sessions:
-
-            writer.writerow({
-                "Session ID": session.get(
-                    "Session ID",
-                    ""
-                ),
-                "Game Name": session.get(
-                    "Game Name",
-                    ""
-                ),
-                "Start Time": session.get(
-                    "Start Time",
-                    ""
-                ),
-                "End Time": session.get(
-                    "End Time",
-                    ""
-                ),
-                "Duration Seconds": session.get(
-                    "Duration Seconds",
-                    "0"
-                )
-            })
+    """Rewrite sessions without dropping the visitor fields."""
+    _rewrite_sessions(sessions)
