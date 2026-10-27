@@ -19,6 +19,9 @@ from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
+from kivy.uix.popup import Popup
+from kivy.uix.textinput import TextInput
+from kivy.uix.spinner import Spinner
 from kivy.uix.image import AsyncImage, Image
 from kivy.uix.scrollview import ScrollView
 
@@ -417,6 +420,7 @@ class GameDetailsScreen(Screen):
     # --------------------------------------------------------
 
     def play_game(self, button):
+        """Collect visitor analytics before launching the selected game."""
 
         if self.game_running:
             print("A game is already running.")
@@ -426,51 +430,173 @@ class GameDetailsScreen(Screen):
             print("No game selected.")
             return
 
-        game_name = self.current_game.get(
-            "name",
-            "Unknown Game",
-        )
-
-        executable_name = self.current_game.get(
-            "executable",
-            "",
-        )
-
-        game_folder = self.current_game.get(
-            "folder",
-            "",
-        )
+        game_name = self.current_game.get("name", "Unknown Game")
+        executable_name = self.current_game.get("executable", "")
+        game_folder = self.current_game.get("folder", "")
 
         if not executable_name:
-            print(
-                "No executable listed for:",
-                game_name,
-            )
+            print("No executable listed for:", game_name)
             return
 
-        executable_path = os.path.join(
-            game_folder,
-            executable_name,
-        )
+        executable_path = os.path.join(game_folder, executable_name)
 
         if not os.path.isfile(executable_path):
-            print(
-                "Game executable not found:",
-                executable_path,
-            )
+            print("Game executable not found:", executable_path)
             return
 
-        # Windows .exe games cannot run natively on macOS.
+        # Windows .exe games cannot run natively on macOS/Linux.
         if not IS_WINDOWS and executable_path.lower().endswith(".exe"):
-            print(
-                "Cannot launch this game on macOS/Linux:",
-                executable_path,
-            )
+            print("Cannot launch this game on macOS/Linux:", executable_path)
             print(
                 "This game requires Windows or a compatible "
                 "build for your operating system."
             )
             return
+
+        self.show_player_info_popup()
+
+    def show_player_info_popup(self):
+        """Ask for minimal player analytics before starting a game."""
+
+        content = BoxLayout(
+            orientation="vertical",
+            spacing=12,
+            padding=18,
+        )
+
+        content.add_widget(Label(
+            text="Before you play, tell us a little about this session.",
+            font_size=18,
+            size_hint_y=None,
+            height=48,
+        ))
+
+        content.add_widget(Label(
+            text="Player category",
+            size_hint_y=None,
+            height=28,
+        ))
+        player_type = Spinner(
+            text="Child",
+            values=("Child", "Adult"),
+            size_hint_y=None,
+            height=48,
+        )
+        content.add_widget(player_type)
+
+        content.add_widget(Label(
+            text="Age in years",
+            size_hint_y=None,
+            height=28,
+        ))
+        age_input = TextInput(
+            hint_text="Enter age",
+            multiline=False,
+            input_filter="int",
+            size_hint_y=None,
+            height=48,
+            font_size=20,
+        )
+        content.add_widget(age_input)
+
+        content.add_widget(Label(
+            text="Three-letter player code (not your full name)",
+            size_hint_y=None,
+            height=32,
+        ))
+        code_input = TextInput(
+            hint_text="ABC",
+            multiline=False,
+            max_length=3,
+            size_hint_y=None,
+            height=48,
+            font_size=20,
+        )
+        code_input.bind(
+            text=lambda instance, value: setattr(
+                instance, "text", "".join(
+                    character for character in value.upper()
+                    if character.isalpha()
+                )[:3]
+            )
+        )
+        content.add_widget(code_input)
+
+        status = Label(
+            text="",
+            color=(0.7, 0.1, 0.1, 1),
+            size_hint_y=None,
+            height=32,
+        )
+        content.add_widget(status)
+
+        actions = BoxLayout(
+            size_hint_y=None,
+            height=54,
+            spacing=12,
+        )
+        popup = Popup(
+            title="Visitor Information",
+            content=content,
+            size_hint=(0.8, 0.8),
+            auto_dismiss=False,
+        )
+
+        cancel_button = Button(text="Cancel", font_size=18)
+        submit_button = Button(text="Continue to Game", font_size=18)
+
+        def cancel_session(instance):
+            popup.dismiss()
+
+        def submit_session(instance):
+            age_text = age_input.text.strip()
+            code = code_input.text.strip().upper()
+            category = player_type.text.lower()
+
+            if not age_text:
+                status.text = "Please enter an age."
+                return
+
+            age = int(age_text)
+            if age < 1 or age > 120:
+                status.text = "Please enter an age from 1 to 120."
+                return
+
+            if len(code) != 3 or not code.isalpha():
+                status.text = "Please enter exactly three letters."
+                return
+
+            # Use 18 as the adult/child cutoff. Change this if the
+            # project sponsor defines the categories differently.
+            expected_category = "adult" if age >= 18 else "child"
+            if category.lower() != expected_category:
+                status.text = (
+                    "Please check the age and player category. "
+                    "Under 18 is Child; 18+ is Adult."
+                )
+                return
+
+            popup.dismiss()
+            self.launch_game_with_player_info(
+                player_type=category,
+                age=age,
+                player_code=code,
+            )
+
+        cancel_button.bind(on_release=cancel_session)
+        submit_button.bind(on_release=submit_session)
+        actions.add_widget(cancel_button)
+        actions.add_widget(submit_button)
+        content.add_widget(actions)
+        popup.open()
+
+    def launch_game_with_player_info(self, player_type, age, player_code):
+        """Launch the selected game after the visitor form is valid."""
+
+        game_name = self.current_game.get("name", "Unknown Game")
+        executable_name = self.current_game.get("executable", "")
+        game_folder = self.current_game.get("folder", "")
+        executable_path = os.path.join(game_folder, executable_name)
 
         start_time = datetime.now()
 
@@ -492,55 +618,41 @@ class GameDetailsScreen(Screen):
         self.game_process = game_process
         self.front_attempts = 0
 
-        # Windows-specific foreground window handling.
         if IS_WINDOWS:
-
             try:
-                user32.AllowSetForegroundWindow(
-                    game_process.pid,
-                )
-
+                user32.AllowSetForegroundWindow(game_process.pid)
             except Exception as error:
-                print(
-                    "Could not allow game to take focus:",
-                    error,
-                )
+                print("Could not allow game to take focus:", error)
 
             Clock.schedule_interval(
                 self.bring_game_to_front,
                 BRING_TO_FRONT_INTERVAL,
             )
-
         else:
-            # macOS does not use Windows window handles.
-            # Return to the game list while the game runs.
             self.manager.transition.direction = "right"
             self.manager.current = "home"
 
-        # The existing exit overlay is intended for Windows.
         if (
             IS_WINDOWS
-            and self.current_game.get(
-                "needsExitOverlay",
-                False,
-            ) is True
+            and self.current_game.get("needsExitOverlay", False) is True
         ):
             Clock.schedule_once(
                 self.start_exit_overlay,
                 SHOW_EXIT_BUTTON_DELAY,
             )
 
-        # Watch the game without freezing Kivy.
         watch_thread = threading.Thread(
             target=self.watch_game,
             args=(
                 game_process,
                 game_name,
                 start_time,
+                player_type,
+                age,
+                player_code,
             ),
             daemon=True,
         )
-
         watch_thread.start()
 
     # --------------------------------------------------------
@@ -638,6 +750,9 @@ class GameDetailsScreen(Screen):
         game_process,
         game_name,
         start_time,
+        player_type,
+        age,
+        player_code,
     ):
 
         game_process.wait()
@@ -671,6 +786,9 @@ class GameDetailsScreen(Screen):
                     "%Y-%m-%d %H:%M:%S"
                 ),
                 duration_seconds,
+                player_type=player_type,
+                age=age,
+                player_code=player_code,
             )
 
         except Exception as error:
