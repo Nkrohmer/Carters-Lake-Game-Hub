@@ -507,7 +507,6 @@ class GameDetailsScreen(Screen):
         code_input = TextInput(
             hint_text="ABC",
             multiline=False,
-            max_length=3,
             size_hint_y=None,
             height=48,
             font_size=20,
