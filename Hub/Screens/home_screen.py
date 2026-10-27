@@ -16,6 +16,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.image import Image
+from kivy.metrics import dp
 
 from game_loader import load_games
 from hub_config import verify_password_entry
@@ -168,9 +169,12 @@ class HomeScreen(Screen):
 
         self.game_grid = GridLayout(
             cols=2,
-            spacing=[0, 20],
+            spacing=[10, 20],
             padding=[0, 200, 0, 0],
-            size_hint_y=None,
+            size_hint=(None, None),
+            width=dp(1100),
+            col_force_default=True,
+            col_default_width=dp(545),
             row_default_height=280,
             row_force_default=True,
         )
@@ -182,7 +186,19 @@ class HomeScreen(Screen):
             do_scroll_x=False,
             do_scroll_y=True,
         )
-        game_scroll.add_widget(self.game_grid)
+
+        grid_container = AnchorLayout(
+            anchor_x="center",
+            anchor_y="top",
+            size_hint=(1, None),
+        )
+        grid_container.add_widget(self.game_grid)
+
+        self.game_grid.bind(
+            minimum_height=grid_container.setter("height")
+        )
+
+        game_scroll.add_widget(grid_container)
         main_layout.add_widget(game_scroll)
 
         self.create_game_cards()
@@ -217,7 +233,7 @@ class HomeScreen(Screen):
                 anchor_y="bottom",
             )
             thumb_frame = BoxLayout(
-                size_hint=(.5, 1),
+                size_hint=(1, 1),
                 padding=[0,15,0,0],
             )
             add_rounded_background(
@@ -261,7 +277,7 @@ class HomeScreen(Screen):
 
             game_button = PanelButton(
                 text=game_info.get("name", "Unknown Game"),
-                size_hint=(0.5, None),
+                size_hint=(1, None),
                 height=58,
                 font_size=22,
             )
