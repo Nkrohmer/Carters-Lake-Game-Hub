@@ -124,32 +124,47 @@ class HomeScreen(Screen):
 
         top_bar = FloatLayout(
             size_hint_y=None,
-            height=55,
+            height=105,
+        )
+
+        header_box = BoxLayout(
+            orientation="vertical",
+            size_hint=(None, None),
+            size=(dp(520), dp(105)),
+            spacing=dp(0),
+            padding=[dp(5), dp(2), dp(5), dp(2)],
+            pos_hint={
+                "center_x": 0.5,
+                "center_y": 0.5,
+            },
+        )
+
+        add_rounded_background(
+            header_box,
+            PANEL_COLOR,
+            radius=[8, 8, 8, 8],
         )
 
         title = Label(
             text="Carters Lake Game Hub",
             font_size=32,
             color=(1, 1, 1, 1),
-            pos_hint={
-                "center_x": 0.5,
-                "center_y": 0.5,
-            },
+            size_hint=(1, 0.6),
         )
-        top_bar.add_widget(title)
 
-       
+        choose_game = Label(
+            text="Choose a Game",
+            font_size=20,
+            color=(1, 1, 1, 1),
+            size_hint=(1, 0.4),
+        )
+
+        header_box.add_widget(title)
+        header_box.add_widget(choose_game)
+
+        top_bar.add_widget(header_box)
+
         main_layout.add_widget(top_bar)
-
-        main_layout.add_widget(
-            Label(
-                text="Choose a Game",
-                font_size=20,
-                color=(1, 1, 1, 1),
-                size_hint_y=None,
-                height=35,
-            )
-        )
 
         self.game_grid = GridLayout(
             cols=2,
