@@ -196,9 +196,8 @@ class HomeScreen(Screen):
 
         self.admin_button = PanelButton(
             text="",
-            size_hint=(None, None),
-            size=(150, 100),
-            opacity=0,
+            size_hint=(.08, .11),
+            opacity=1,
             background_normal="",
             background_down="",
             background_color=(0, 0, 0, 0),
@@ -251,8 +250,8 @@ class HomeScreen(Screen):
         crop_y = (displayed_height - image.height) / 2
 
         # Use to position the button relative to the background image.
-        image_x = 0.0755
-        image_y = 0.9
+        image_x = 0.04
+        image_y = 0.855
 
         button.center_x = (
             image.x + image_x * displayed_width - crop_x
