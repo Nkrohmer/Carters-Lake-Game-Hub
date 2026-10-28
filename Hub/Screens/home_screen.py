@@ -198,7 +198,7 @@ class HomeScreen(Screen):
             text="",
             size_hint=(None, None),
             size=(150, 100),
-            opacity=1,
+            opacity=0,
             background_normal="",
             background_down="",
             background_color=(0, 0, 0, 0),
