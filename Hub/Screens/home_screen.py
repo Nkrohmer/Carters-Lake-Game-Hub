@@ -197,7 +197,7 @@ class HomeScreen(Screen):
         self.admin_button = PanelButton(
             text="",
             size_hint=(.08, .11),
-            opacity=1,
+            opacity=0,
             background_normal="",
             background_down="",
             background_color=(0, 0, 0, 0),
