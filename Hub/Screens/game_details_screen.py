@@ -484,11 +484,11 @@ class GameDetailsScreen(Screen):
         )
         content.add_widget(player_type)
 
-        content.add_widget(Label(
-            text="Age in years",
-            size_hint_y=None,
-            height=28,
-        ))
+#        content.add_widget(Label(
+#            text="Age in years",
+#            size_hint_y=None,
+#            height=28,
+#        ))
         age_input = TextInput(
             hint_text="Enter age",
             multiline=False,
@@ -497,10 +497,10 @@ class GameDetailsScreen(Screen):
             height=48,
             font_size=20,
         )
-        content.add_widget(age_input)
+        #content.add_widget(age_input)
 
         content.add_widget(Label(
-            text="Three-letter player code (not your full name)",
+            text="Player Name",
             size_hint_y=None,
             height=32,
         ))
@@ -552,33 +552,33 @@ class GameDetailsScreen(Screen):
             code = code_input.text.strip().upper()
             category = player_type.text.lower()
 
-            if not age_text:
-                status.text = "Please enter an age."
-                return
+#            if not age_text:
+#                status.text = "Please enter an age."
+#                return
 
-            age = int(age_text)
-            if age < 1 or age > 120:
-                status.text = "Please enter an age from 1 to 120."
-                return
+#            age = int(age_text)
+#            if age < 1 or age > 120:
+#                status.text = "Please enter an age from 1 to 120."
+#                return
 
-            if len(code) != 3 or not code.isalpha():
-                status.text = "Please enter exactly three letters."
-                return
+#            if len(code) != 3 or not code.isalpha():
+#                status.text = "Please enter exactly three letters."
+#                return
 
             # Use 18 as the adult/child cutoff. Change this if the
             # project sponsor defines the categories differently.
-            expected_category = "adult" if age >= 18 else "child"
-            if category.lower() != expected_category:
-                status.text = (
-                    "Please check the age and player category. "
-                    "Under 18 is Child; 18+ is Adult."
-                )
-                return
+#            expected_category = "adult" if age >= 18 else "child"
+#            if category.lower() != expected_category:
+#                status.text = (
+#                    "Please check the age and player category. "
+#                    "Under 18 is Child; 18+ is Adult."
+#                )
+#                return
 
             popup.dismiss()
             self.launch_game_with_player_info(
                 player_type=category,
-                age=age,
+                age=18,
                 player_code=code,
             )
 
