@@ -16,6 +16,7 @@ from Screens.analytics_screen import (
 )
 from native_file_dialogs import choose_image_file
 from game_loader import load_games
+from library_health import inspect_library, entry_severity, issue_guidance, WARNING_COLOR
 from game_management import update_game, set_hidden, save_order
 from Screens.arrange_games import ArrangeGamesPopup
 from Screens.kiosk_controls import KioskControlsPopup
@@ -25,69 +26,85 @@ class SettingsScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         background(self, PAPER, 0)
-        root = BoxLayout(orientation='vertical', padding=dp(20), spacing=dp(14))
-        header = BoxLayout(padding=dp(16), spacing=dp(14), size_hint_y=None, height=dp(100))
+        root = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(10))
+        header = BoxLayout(padding=dp(18), spacing=dp(18), size_hint_y=None, height=dp(120))
         background(header, WATER)
         header.add_widget(action_button('< Back', self.go_back, size_hint_x=None, width=dp(100)))
         titles = BoxLayout(orientation='vertical')
-        titles.add_widget(text_label('CARTERS LAKE / LAUNCHER MANAGEMENT', 12, PALE))
-        self.page_title = text_label('Ranger Settings', 28, WHITE, bold=True)
+        titles.add_widget(text_label('CARTERS LAKE / LAUNCHER MANAGEMENT', 15, PALE))
+        self.page_title = text_label('Ranger Settings', 34, WHITE, bold=True)
         titles.add_widget(self.page_title)
         header.add_widget(titles)
         if LOGO_PATH.is_file():
-            header.add_widget(Image(source=str(LOGO_PATH), fit_mode='contain', size_hint_x=None, width=dp(100)))
+            header.add_widget(Image(source=str(LOGO_PATH), fit_mode='contain', size_hint_x=None, width=dp(110)))
         root.add_widget(header)
         scroll = ScrollView(do_scroll_x=False)
         body = BoxLayout(orientation='vertical', spacing=dp(14), size_hint_y=None)
         body.bind(minimum_height=body.setter('height'))
-        metrics = GridLayout(cols=3, spacing=dp(12), size_hint_y=None, height=dp(100))
+        metrics = GridLayout(cols=3, spacing=dp(12), size_hint_y=None, height=dp(112))
         self.total_value = self.metric(metrics, 'VALID GAME ENTRIES')
         self.shown_value = self.metric(metrics, 'SHOWN ON HOME')
         self.hidden_value = self.metric(metrics, 'HIDDEN GAMES')
         body.add_widget(metrics)
-        self.tools = GridLayout(cols=4, spacing=dp(12), size_hint_y=None, height=dp(52))
-        self.tools.add_widget(action_button('Game Directory', self.open_directory, color=WATER))
+        self.tools = GridLayout(cols=4, spacing=dp(12), size_hint_y=None, height=dp(64))
+        self.tools.add_widget(action_button('Directories', self.open_directory, color=WATER))
         self.tools.add_widget(action_button('Arrange Games', self.arrange_games))
         self.tools.add_widget(action_button('Ranger Password', self.open_access, color=WATER))
         self.tools.add_widget(action_button('Refresh Games', self.refresh_games, color=TEAL))
         body.add_widget(self.tools)
-        self.status = text_label('Manage artwork, descriptions, and game visibility below.', 14, MUTED,
-                                  size_hint_y=None, height=dp(44))
+        self.status = text_label('Manage artwork, descriptions, and game visibility below.', 18, MUTED,
+                                  size_hint_y=None, height=dp(52))
         body.add_widget(self.status)
-        body.add_widget(text_label('Game library', 23, bold=True, size_hint_y=None, height=dp(40)))
+        # Each half scrolls independently so a long library does not stretch the page.
+        self.library_panels = GridLayout(cols=2, spacing=dp(14), size_hint_y=None)
+        library = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(10))
+        background(library, SURFACE)
+        library.add_widget(text_label('Game Library', 23, bold=True, size_hint_y=None, height=dp(40)))
         self.rows = BoxLayout(orientation='vertical', spacing=dp(10), size_hint_y=None)
         self.rows.bind(minimum_height=self.rows.setter('height'))
-        body.add_widget(self.rows)
-        health = BoxLayout(orientation='vertical', padding=dp(18), spacing=dp(10), size_hint_y=None)
-        health.bind(minimum_height=health.setter('height'))
+        games_scroll = ScrollView(do_scroll_x=False)
+        games_scroll.add_widget(self.rows)
+        library.add_widget(games_scroll)
+        self.library_panels.add_widget(library)
+        health = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(10))
         background(health, SURFACE)
-        health.add_widget(text_label('Library Health', 22, bold=True, size_hint_y=None, height=dp(34)))
-        health.add_widget(text_label('Check missing files, invalid manifests, and games needing attention.',
-                                     14, MUTED, size_hint_y=None, height=dp(42)))
-        health.add_widget(action_button('Open Library Health', self.open_health, color=TEAL,
-                                        size_hint_y=None, height=dp(48)))
-        body.add_widget(health)
+        health.add_widget(text_label('Library Health', 23, bold=True, size_hint_y=None, height=dp(40)))
+        self.health_summary = text_label('', 16, MUTED, size_hint_y=None, height=dp(58))
+        health.add_widget(self.health_summary)
+        self.health_preview = BoxLayout(orientation='vertical', spacing=dp(10), size_hint_y=None)
+        self.health_preview.bind(minimum_height=self.health_preview.setter('height'))
+        health_scroll = ScrollView(do_scroll_x=False)
+        health_scroll.add_widget(self.health_preview)
+        health.add_widget(health_scroll)
+        health.add_widget(action_button('Open Full Library Health', self.open_health, color=TEAL,
+                                        size_hint_y=None, height=dp(56)))
+        self.library_panels.add_widget(health)
+        body.add_widget(self.library_panels)
 
         scroll.add_widget(body)
         root.add_widget(scroll)
         self.add_widget(root)
-        self.bind(width=self.resize_settings)
+        self.bind(width=self.resize_settings, height=self.resize_settings)
         self.resize_settings()
 
     def metric(self, parent, title):
         card = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(8))
         background(card, SURFACE)
-        card.add_widget(text_label(title, 12, MUTED))
-        value = text_label('0', 28, FOREST, bold=True)
+        card.add_widget(text_label(title, 15, MUTED))
+        value = text_label('0', 36, FOREST, bold=True)
         card.add_widget(value)
         parent.add_widget(card)
         return value
 
     def resize_settings(self, *args):
+        stacked = self.width < dp(1200)
+        self.library_panels.cols = 1 if stacked else 2
+        panel_height = max(dp(340), self.height - dp(440))
+        self.library_panels.height = panel_height * 2 + dp(14) if stacked else panel_height
         narrow = self.width < dp(850)
         self.tools.cols = 1 if narrow else 4
-        self.tools.height = dp(244 if narrow else 52)
-        self.page_title.font_size = dp(23 if narrow else 28)
+        self.tools.height = dp(292 if narrow else 64)
+        self.page_title.font_size = dp(28 if narrow else 34)
 
     def on_pre_enter(self, *args):
         self.refresh()
@@ -99,27 +116,71 @@ class SettingsScreen(Screen):
         self.hidden_value.text = str(sum(game.get('hidden') is True for game in self.games))
         self.rows.clear_widgets()
         if not self.games:
-            self.rows.add_widget(text_label('No valid games found. Check Game Directory above or Library Health below.',
+            self.rows.add_widget(text_label('No valid games found. Check Directories above or Library Health.',
                                             16, MUTED, size_hint_y=None, height=dp(90)))
         for game in self.games:
-            row = BoxLayout(spacing=dp(12), padding=dp(14), size_hint_y=None, height=dp(118))
+            row = BoxLayout(spacing=dp(10), padding=dp(10), size_hint_y=None, height=dp(100))
             background(row, SURFACE)
             thumbnail = game.get('thumbnail_path', '')
             if thumbnail and Path(thumbnail).is_file():
-                row.add_widget(Image(source=thumbnail, fit_mode='contain', size_hint_x=None, width=dp(100)))
+                row.add_widget(Image(source=thumbnail, fit_mode='contain', size_hint_x=None, width=dp(72)))
             else:
-                row.add_widget(text_label('No image', 12, MUTED, size_hint_x=None, width=dp(100)))
+                row.add_widget(text_label('No image', 12, MUTED, size_hint_x=None, width=dp(72)))
             details = BoxLayout(orientation='vertical', spacing=dp(4))
             details.add_widget(text_label(game['name'], 18, bold=True, shorten=True, shorten_from='right'))
             state = 'Hidden' if game.get('hidden') is True else ('Shown on Home' if game['installed'] else 'Executable missing')
             details.add_widget(text_label(state, 13, FOREST if state == 'Shown on Home' else MUTED))
             details.add_widget(text_label(Path(game['folder']).name, 12, MUTED, shorten=True, shorten_from='right'))
             row.add_widget(details)
-            actions = BoxLayout(orientation='horizontal', spacing=dp(10), size_hint_x=None, width=dp(270))
+            actions = BoxLayout(orientation='horizontal', spacing=dp(10), size_hint_x=None, width=dp(230))
             actions.add_widget(action_button('Edit Game', lambda b, g=game: self.edit(g), color=TEAL))
             actions.add_widget(action_button('Show' if game.get('hidden') is True else 'Hide', lambda b, g=game: self.toggle(g)))
             row.add_widget(actions)
             self.rows.add_widget(row)
+        self.refresh_health_preview()
+
+    def refresh_health_preview(self):
+        self.health_preview.clear_widgets()
+        try:
+            report = inspect_library()
+        except (OSError, ValueError) as error:
+            report = {'error': str(error), 'entries': []}
+        if report['error']:
+            self.health_summary.text = 'Library check unavailable'
+            self.add_health_notice('Check Directories', report['error'] +
+                                   '\nSelect the correct games folder, then Refresh Games.', DANGER)
+            return
+        issues = [entry for entry in report['entries'] if entry['issues']]
+        severe = sum(entry_severity(entry) == 'severe' for entry in issues)
+        warnings = len(issues) - severe
+        self.health_summary.text = f'{severe} severe / {warnings} with warnings / {len(report["entries"])} folders checked'
+        if not issues:
+            self.add_health_notice('No issues found' if report['entries'] else 'No games found',
+                                   'File checks passed. This does not test game play.' if report['entries'] else
+                                   'Choose Directories and add complete game folders, then refresh.', FOREST)
+        # Show blocked games first, while preserving the scanner order within each group.
+        issues.sort(key=lambda entry: entry_severity(entry) != 'severe')
+        for entry in issues:
+            severe_issue = entry_severity(entry) == 'severe'
+            shade = DANGER if severe_issue else WARNING_COLOR
+            message = next((message for message in entry['issues']
+                            if issue_guidance(message)[0] == 'severe'), entry['issues'][0])
+            title = ('SEVERE - ' if severe_issue else 'WARNING - ') + entry['name']
+            impact = 'Cannot load or start.' if severe_issue else 'Can still run; needs attention.'
+            self.add_health_notice(title, impact + '\n' + message + '\n' + issue_guidance(message)[1], shade)
+
+    def add_health_notice(self, title, message, shade):
+        card = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(8), size_hint_y=None)
+        card.bind(minimum_height=card.setter('height'))
+        background(card, PAPER)
+        card.add_widget(action_button(title, self.open_health, color=shade,
+                                      size_hint_y=None, height=dp(58)))
+        label = Label(text=message, color=INK, font_size=dp(16), halign='left',
+                      valign='top', size_hint_y=None)
+        label.bind(width=lambda widget, width: setattr(widget, 'text_size', (width, None)),
+                   texture_size=lambda widget, size: setattr(widget, 'height', size[1] + dp(12)))
+        card.add_widget(label)
+        self.health_preview.add_widget(card)
 
     def open_directory(self, button):
         popup = KioskControlsPopup(owner=self, section='directory')
@@ -195,14 +256,16 @@ class SettingsScreen(Screen):
 
 
     def edit(self, game):
-        # A compact form scrolls on smaller screens instead of filling the display.
-        content = BoxLayout(orientation='vertical', spacing=dp(10), padding=dp(14))
-        background(content, SURFACE)
-        scroll = ScrollView(do_scroll_x=False)
-        form = BoxLayout(orientation='vertical', spacing=dp(8), size_hint_y=None)
-        form.bind(minimum_height=form.setter('height'))
-        scroll.add_widget(form)
-        content.add_widget(scroll)
+        # Fit the editor to its overlay; only the description field scrolls for long text.
+        content = BoxLayout(orientation='vertical', spacing=dp(8), padding=dp(10))
+        background(content, PAPER)
+        heading = BoxLayout(orientation='vertical', padding=dp(6), size_hint_y=None, height=dp(54))
+        background(heading, WATER)
+        heading.add_widget(text_label('Edit Game', 25, WHITE, bold=True))
+        heading.add_widget(text_label('Update visitor text and artwork. Preview changes before saving.', 15, PALE))
+        content.add_widget(heading)
+        form = BoxLayout(orientation='vertical', spacing=dp(6))
+        content.add_widget(form)
 
         def caption(text, height=24):
             label = Label(text=text, font_size=dp(14), color=INK, halign='left',
@@ -210,23 +273,29 @@ class SettingsScreen(Screen):
             label.bind(size=lambda item, size: setattr(item, 'text_size', size))
             return label
 
-        form.add_widget(caption('Game name (1-120 characters)'))
-        name = TextInput(text=game['name'], multiline=False, size_hint_y=None, height=dp(42),
+        sections = BoxLayout(spacing=dp(10))
+        form.add_widget(sections)
+        text_card = BoxLayout(orientation='vertical', padding=dp(10), spacing=dp(6), size_hint_x=.34)
+        background(text_card, SURFACE)
+        text_card.add_widget(text_label('Game information', 22, WATER, bold=True, size_hint_y=None, height=dp(30)))
+        sections.add_widget(text_card)
+        text_card.add_widget(caption('Game name (1-120 characters)'))
+        name = TextInput(text=game['name'], multiline=False, size_hint_y=None, height=dp(48), font_size=dp(18),
                          background_normal='', background_active='', background_color=PALE,
                          foreground_color=INK, cursor_color=WATER)
-        form.add_widget(name)
-        form.add_widget(caption('Description (up to 4000 characters)'))
+        text_card.add_widget(name)
+        text_card.add_widget(caption('Description (up to 4000 characters)'))
         description = TextInput(text=game.get('description', ''), multiline=True,
-                                size_hint_y=None, height=dp(90), background_normal='',
+                                font_size=dp(19), padding=(dp(12), dp(12)), background_normal='',
                                 background_active='', background_color=PALE,
                                 foreground_color=INK, cursor_color=WATER)
-        form.add_widget(description)
-        form.add_widget(caption('Live preview - changes are not saved yet'))
+        text_card.add_widget(description)
 
-        previews = GridLayout(cols=2, spacing=dp(12), size_hint_y=None, height=dp(470))
+
+        previews = GridLayout(cols=2, spacing=dp(10), size_hint_x=.66)
         home_card = BoxLayout(orientation='vertical', padding=dp(10), spacing=dp(6))
         background(home_card, PAPER, 10)
-        home_card.add_widget(caption('Home card', 22))
+        home_card.add_widget(text_label('Home Thumbnail', 21, WATER, bold=True, size_hint_y=None, height=dp(30)))
         thumbnail_preview = Image(fit_mode='contain')
         home_card.add_widget(thumbnail_preview)
         home_name = Label(text=game['name'], color=INK, font_size=dp(15), bold=True,
@@ -237,7 +306,7 @@ class SettingsScreen(Screen):
 
         details_card = BoxLayout(orientation='vertical', padding=dp(10), spacing=dp(5))
         background(details_card, PAPER, 10)
-        details_card.add_widget(caption('Game details', 22))
+        details_card.add_widget(text_label('Details Image / GIF', 21, WATER, bold=True, size_hint_y=None, height=dp(30)))
         details_image = Image(fit_mode='contain')
         details_card.add_widget(details_image)
         details_name = Label(text=game['name'], color=INK, font_size=dp(15), bold=True,
@@ -246,11 +315,11 @@ class SettingsScreen(Screen):
         details_card.add_widget(details_name)
         details_description = Label(text=game.get('description', ''), color=INK, font_size=dp(12),
                                     halign='left', valign='top', shorten=True, shorten_from='right',
-                                    size_hint_y=None, height=dp(48))
+                                    size_hint_y=None, height=dp(36))
         details_description.bind(size=lambda item, size: setattr(item, 'text_size', size))
         details_card.add_widget(details_description)
         previews.add_widget(details_card)
-        form.add_widget(previews)
+        sections.add_widget(previews)
 
         selected = {'thumbnail': '', 'details_image': ''}
         def refresh_preview(*args):
@@ -267,34 +336,42 @@ class SettingsScreen(Screen):
         name.bind(text=refresh_preview)
         description.bind(text=refresh_preview)
 
-        error = caption('', 56)
+        error = caption('', 0)
+        error.bind(text=lambda label, value: setattr(label, 'height', dp(44) if value else 0))
+        error.color = DANGER
         for key, title, card in (('thumbnail', 'Thumbnail', home_card), ('details_image', 'Details image / GIF', details_card)):
-            row = BoxLayout(orientation='vertical', size_hint_y=None, height=dp(142), spacing=dp(6))
+            row = BoxLayout(orientation='vertical', size_hint_y=None, height=dp(84), spacing=dp(6))
+            artwork_buttons = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(52))
             choose = Button(text='Replace ' + title, font_size=dp(17), size_hint_y=None, height=dp(52))
             current = Label(text=str(game.get(key) or 'Uses thumbnail'), color=INK,
                             shorten=True, shorten_from='left', font_size=dp(12))
             current.bind(size=lambda item, size: setattr(item, 'text_size', size))
             choose.bind(on_release=lambda b, k=key, label=current: self.choose_image(
                 selected, k, label, game['folder'], refresh_preview, error))
-            keep = Button(text='Keep current', font_size=dp(17), size_hint_y=None, height=dp(48))
+            keep = Button(text='Keep current', font_size=dp(15), size_hint_x=.65)
             def restore(b, k=key, label=current):
                 selected[k] = ''
                 label.text = str(game.get(k) or 'Uses thumbnail')
                 error.text = ''
                 refresh_preview()
             keep.bind(on_release=restore)
-            row.add_widget(choose)
+            artwork_buttons.add_widget(choose)
+            artwork_buttons.add_widget(keep)
             row.add_widget(current)
-            row.add_widget(keep)
+            row.add_widget(artwork_buttons)
             card.add_widget(row)
-        form.add_widget(caption('Original artwork is retained. New files are copied only after saving.', 40))
+        form.add_widget(caption('Preview only until saved. Original artwork is retained.', 28))
         content.add_widget(error)
-        buttons = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(10))
+        buttons = BoxLayout(size_hint_y=None, height=dp(60), spacing=dp(12))
         popup = Popup(title='Edit ' + game['name'], content=content, size_hint=(None, None),
                       auto_dismiss=False, background='', background_color=WATER,
                       title_color=WHITE, separator_color=TEAL)
         def resize_editor(*args):
-            popup.size = (Window.width * .90, Window.height * .94)
+            popup.size = (Window.width * .95, Window.height * .95)
+            # Proportional sections use the available height, without a page scroll.
+            sections.orientation = 'horizontal'
+            text_card.size_hint_x = .34
+            previews.size_hint_x = .66
         resize_editor()
         Window.bind(size=resize_editor)
         def cleanup(*args):
@@ -305,7 +382,7 @@ class SettingsScreen(Screen):
         editor = {'popup': popup, 'error': error}
         cancel = Button(text='Cancel')
         cancel.bind(on_release=lambda b: popup.dismiss())
-        save = Button(text='Save changes')
+        save = Button(text='Save Changes', font_size=dp(19))
         def request_save(b):
             values = (name.text, description.text, selected['thumbnail'], selected['details_image'])
             self.confirm('Save text and selected artwork for ' + game['name'] + '?',

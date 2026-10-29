@@ -257,3 +257,35 @@ def format_report(report):
     )
 
     return "\n".join(lines)
+
+WARNING_COLOR = (0.64, 0.40, 0.04, 1)
+
+def issue_guidance(message):
+    """Return severity and practical next steps for one scanner message."""
+    text = message.lower()
+    if 'executable' in text:
+        return 'severe', 'Game cannot start. Ask the developer for the complete Windows game build, including its EXE and supporting folders. Copy the complete build into this game folder, then refresh Library Health.'
+    if any(word in text for word in ('outside', 'safely', 'launcher skips', 'game.json', 'name field')):
+        return 'severe', 'The launcher cannot safely load this game. Ask the developer to repair game.json and keep its referenced files inside this game folder. Do not rename an unrelated file to fix it. Refresh after the repair.'
+    if 'thumbnail' in text or 'details image' in text:
+        return 'warning', 'The game can still run, but its artwork needs attention. Open Full Settings, select Edit Game, and use Replace Thumbnail or Replace Details Image / GIF below the matching preview. Choose a PNG or JPG for a thumbnail, or a supported image/GIF for details. If your team supplies default artwork, select one of those images. Original images are kept.'
+    if 'description' in text:
+        return 'warning', 'The game can still run. Open Full Settings > Edit Game, add a short visitor-friendly description, then Save Changes.'
+    if 'order' in text:
+        return 'warning', 'The game can still run. Use Arrange Games and Save Order to choose its launcher position.'
+    if 'hidden' in text:
+        return 'warning', 'Use Hide or Show in Ranger Settings to save a valid visibility setting, then refresh.'
+    return 'severe', 'Check that the game folder is accessible and copying has finished. Refresh Library Health. If this continues, give this message to the developer.'
+
+
+def entry_severity(entry):
+    if not entry:
+        return 'unknown'
+    levels = [issue_guidance(message)[0] for message in entry['issues']]
+    return 'severe' if 'severe' in levels else ('warning' if levels else 'healthy')
+
+
+def entry_help(entry):
+    if not entry['issues']:
+        return 'File checks passed. This does not test actual game play.'
+    return '\n\n'.join(('SEVERE - ' if issue_guidance(message)[0] == 'severe' else 'WARNING - ') + message + '\nWhat to do: ' + issue_guidance(message)[1] for message in entry['issues'])

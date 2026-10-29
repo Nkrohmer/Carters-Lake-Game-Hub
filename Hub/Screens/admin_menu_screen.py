@@ -13,7 +13,7 @@ from kivy.uix.widget import Widget
 from analytics import load_sessions
 from game_loader import load_games
 from game_management import set_hidden
-from library_health import inspect_library
+from library_health import inspect_library, entry_severity, WARNING_COLOR
 from hub_config import get_games_directory
 from Screens.analytics_screen import (
     INK, MUTED, WATER, TEAL, FOREST, PAPER, SURFACE, WHITE, PALE,
@@ -119,7 +119,7 @@ class AdminMenuScreen(Screen):
         quick_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(48))
         quick_row.add_widget(action_button('Refresh Games', self.refresh_games, color=TEAL))
         quick_row.add_widget(action_button('Arrange Games', self.arrange_games))
-        self.quick_status = text_label('File health is shown for each game. Use Hide/Show to change Home visibility.',
+        self.quick_status = text_label('Red: cannot load/start. Yellow: needs attention. Find repair tips in Full Settings > Library Health.',
                                        13, MUTED, size_hint_y=None, height=dp(48))
         settings_panel.add_widget(self.quick_status)
         settings_panel.add_widget(Widget())  # Keep the main actions together at the bottom.
@@ -163,7 +163,7 @@ class AdminMenuScreen(Screen):
         self.options.cols = 1 if narrow else 2
         # Fill tall screens, while allowing scrolling on smaller displays.
         available = self.scroll.height - dp(186)
-        panel_height = max(dp(700) + self.games_scroll.height, available)
+        panel_height = max(dp(570) + self.games_scroll.height, available)
         self.options.height = panel_height * 2 + dp(20) if narrow else panel_height
         self.header_title.font_size = dp(22 if narrow else 28)
 
@@ -210,10 +210,13 @@ class AdminMenuScreen(Screen):
                 title.add_widget(text_label(game['name'], 15, bold=True, shorten=True, shorten_from='right'))
                 title.add_widget(text_label(Path(game['folder']).name, 11, MUTED, shorten=True, shorten_from='right'))
                 row.add_widget(title)
-                status, healthy = quick_health_status(game, health_entries, report['error'])
+                entry = health_entries.get(Path(game['folder']).name)
+                severity = entry_severity(entry) if not report['error'] else 'unknown'
+                status = {'healthy': 'Healthy', 'warning': 'Warning', 'severe': 'Severe issue', 'unknown': 'Not checked'}[severity]
+                shade = FOREST if severity == 'healthy' else WARNING_COLOR if severity == 'warning' else DANGER
                 badge = BoxLayout(size_hint_x=None, width=dp(140), padding=dp(4))
                 background(badge, SURFACE, 8)
-                badge.add_widget(text_label(status, 14, FOREST if healthy else DANGER, bold=True))
+                badge.add_widget(text_label(status, 14, shade, bold=True))
                 row.add_widget(badge)
                 row.add_widget(action_button('Show' if game.get('hidden') is True else 'Hide',
                                               lambda b, g=game: self.toggle_game(g),

@@ -1,5 +1,8 @@
 """Separate Ranger controls with compact, expandable library diagnostics."""
 from pathlib import Path
+import os
+from game_loader import load_games
+from game_management import update_game
 from native_file_dialogs import choose_directory
 from kivy.core.window import Window
 from kivy.clock import Clock
@@ -11,7 +14,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.image import Image
 from kivy.uix.label import Label
-from library_health import inspect_library
+from library_health import inspect_library, entry_severity, entry_help, issue_guidance, WARNING_COLOR
 from hub_config import DEFAULT_GAMES_DIR, get_games_directory, set_games_directory, change_password, verify_password_entry
 from Screens.analytics_screen import (
     INK, MUTED, WATER, TEAL, FOREST, PAPER, SURFACE, WHITE, PALE, DANGER, LOGO_PATH,
@@ -25,7 +28,7 @@ def wrapped_label(text, height=65):
 
 class KioskControlsPopup(Popup):
     def __init__(self, owner, section='directory', **kwargs):
-        titles = {'directory': 'Game Directory', 'health': 'Library Health', 'access': 'Ranger Password'}
+        titles = {'directory': 'Directories', 'health': 'Library Health', 'access': 'Ranger Password'}
         if section not in titles:
             raise ValueError('Unknown Ranger controls section.')
         view_title = titles[section]
@@ -66,6 +69,15 @@ class KioskControlsPopup(Popup):
             self.action_grid.add_widget(action_button(title, callback, color=shade))
         directory.add_widget(self.action_grid)
         directory.add_widget(wrapped_label('Your game folders and original artwork are kept in place.', 46))
+        directory.add_widget(text_label('Default images', 22, bold=True,
+                                        size_hint_y=None, height=dp(40)))
+        directory.add_widget(wrapped_label(
+            'Keep shared replacement thumbnails and details images here. '
+            'Choose Default Image in Library Health uses this same folder.', 70))
+        directory.add_widget(action_button(
+            'Open Default Images Folder', self.open_default_images_folder,
+            color=TEAL, size_hint_y=None, height=dp(60)))
+
 
         health_root = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(12))
         background(health_root, SURFACE)
@@ -166,7 +178,10 @@ class KioskControlsPopup(Popup):
         if not self.report:
             return
         if self.report['error']:
-            self.health_rows.add_widget(wrapped_label(self.report['error'], 110))
+            notice = wrapped_label('SEVERE - ' + self.report['error'] + '\nOpen Directories, select the correct games folder, then refresh.', 150)
+            notice.color = DANGER
+            self.health_rows.add_widget(notice)
+            self.health_rows.add_widget(action_button('Open Directories', self.owner.open_directory, size_hint_y=None, height=dp(60)))
             return
         entries = [entry for entry in self.report['entries'] if entry['issues'] or not self.issues_only]
         if not entries:
@@ -176,14 +191,74 @@ class KioskControlsPopup(Popup):
             block = BoxLayout(orientation='vertical', spacing=dp(6), padding=dp(10), size_hint_y=None)
             block.bind(minimum_height=block.setter('height'))
             background(block, PAPER, 10)
-            state = f"{len(entry['issues'])} issue(s)" if entry['issues'] else ('Hidden' if entry['hidden'] else 'Ready')
+            severity = entry_severity(entry)
+            shade = DANGER if severity == 'severe' else WARNING_COLOR if severity == 'warning' else FOREST
+            state = {'severe': 'SEVERE / Cannot load or start', 'warning': 'WARNING / Can still run', 'healthy': 'Healthy'}[severity]
+            if entry['hidden']:
+                state += ' / Hidden'
             heading = action_button(entry['name'] + ' / ' + state, lambda b: None,
-                                     color=WATER, size_hint_y=None, height=dp(60))
+                                     color=shade, size_hint_y=None, height=dp(64))
             block.add_widget(heading)
-            details = Label(text='\n'.join('- ' + issue for issue in entry['issues']) if entry['issues'] else 'No missing files or manifest issues detected.',
-                            color=INK, font_size=dp(14), halign='left', valign='top', size_hint_y=None)
-            details.bind(width=lambda label, width: setattr(label, 'text_size', (width, None)),
-                         texture_size=lambda label, size: setattr(label, 'height', max(dp(44), size[1] + dp(12))))
+            details = BoxLayout(
+                orientation='vertical', spacing=dp(20), size_hint_y=None
+            )
+            details.bind(minimum_height=details.setter('height'))
+
+            for number, message in enumerate(entry['issues'], start=1):
+                level, hint = issue_guidance(message)
+                shade = DANGER if level == 'severe' else WARNING_COLOR
+
+                # Each issue owns its text and buttons in one separate card.
+                issue_card = BoxLayout(
+                    orientation='vertical', padding=dp(16),
+                    spacing=dp(12), size_hint_y=None
+                )
+                issue_card.bind(minimum_height=issue_card.setter('height'))
+                background(issue_card, SURFACE, 12)
+
+                badge = text_label(
+                    'ISSUE ' + str(number) + ' / ' + level.upper(),
+                    17, shade, bold=True,
+                    size_hint_y=None, height=dp(32)
+                )
+                issue_card.add_widget(badge)
+
+                for words, bold in ((message, True), ('How to fix: ' + hint, False)):
+                    label = Label(
+                        text=words, color=INK, font_size=dp(18),
+                        bold=bold, halign='left', valign='top',
+                        size_hint_y=None
+                    )
+                    label.bind(
+                        width=lambda widget, width: setattr(
+                            widget, 'text_size', (width, None)
+                        ),
+                        texture_size=lambda widget, size: setattr(
+                            widget, 'height', size[1] + dp(10)
+                        )
+                    )
+                    issue_card.add_widget(label)
+
+                actions = BoxLayout(
+                    spacing=dp(12), size_hint_y=None, height=dp(64)
+                )
+                action = self.issue_action(message)
+                actions.add_widget(action_button(
+                    action[0],
+                    lambda b, item=entry, msg=message: self.fix_issue(item, msg),
+                    color=shade
+                ))
+                if action[1] == 'image':
+                    actions.add_widget(action_button(
+                        'Choose Default Image',
+                        lambda b, item=entry, msg=message: self.default_image(item, msg),
+                        color=TEAL
+                    ))
+                issue_card.add_widget(actions)
+                details.add_widget(issue_card)
+
+            if not entry['issues']:
+                details.add_widget(wrapped_label('File checks passed. This does not test game play.', 60))
             key = entry['folder']
             if self.expanded.get(key, bool(entry['issues'])):
                 block.add_widget(details)
@@ -196,6 +271,88 @@ class KioskControlsPopup(Popup):
                     container.add_widget(label)
             heading.bind(on_release=toggle)
             self.health_rows.add_widget(block)
+
+    @staticmethod
+    def issue_action(message):
+        text = message.lower()
+        if ('thumbnail' in text or 'details image' in text) and not any(word in text for word in ('outside', 'invalid', 'skips')):
+            return 'Edit Artwork', 'image'
+        if 'description' in text and 'skips' not in text:
+            return 'Edit Description', 'edit'
+        if 'order' in text:
+            return 'Arrange Games', 'arrange'
+        if 'hidden' in text:
+            return 'Game Visibility', 'settings'
+        return 'Open Game Folder', 'folder'
+
+    def checked_game_folder(self, entry):
+        # Never open a scanner-supplied path outside the selected library.
+        root = get_games_directory().resolve()
+        folder = (root / entry['folder']).resolve()
+        if folder.parent != root or not folder.is_dir():
+            raise ValueError('Game folder is missing or outside the selected library. Check Directories.')
+        return folder
+
+    def find_game(self, entry):
+        folder = self.checked_game_folder(entry)
+        return next((game for game in load_games(include_hidden=True, require_executable=False)
+                     if Path(game['folder']).resolve() == folder), None)
+
+    def fix_issue(self, entry, message):
+        try:
+            action = self.issue_action(message)[1]
+            if action in ('image', 'edit'):
+                game = self.find_game(entry)
+                if game is None:
+                    raise ValueError('This game cannot be edited until its game.json is repaired. Use Open Game Folder.')
+                self.dismiss()
+                self.owner.edit(game)
+            elif action == 'arrange':
+                self.dismiss()
+                self.owner.arrange_games(None)
+            elif action == 'settings':
+                self.dismiss()
+                self.owner.manager.current = 'settings'
+                self.owner.refresh()
+            else:
+                os.startfile(str(self.checked_game_folder(entry)))
+                self.status.text = 'Game folder opened in File Explorer. After repairs, select Refresh Library.'
+        except (OSError, ValueError, RuntimeError) as error:
+            self.status.text = 'Could not open repair option: ' + str(error)
+
+    def default_image(self, entry, message):
+        try:
+            game = self.find_game(entry)
+            if game is None:
+                raise ValueError('Repair game.json before selecting artwork. Use Open Game Folder.')
+            defaults = Path(__file__).resolve().parents[1] / 'Default Images'
+            defaults.mkdir(exist_ok=True)
+            key = 'details_image' if 'details image' in message.lower() else 'thumbnail'
+            selected = {key: ''}
+            # Reuse the editor's native picker, image validation, and error feedback.
+            label = type('SelectionLabel', (), {'text': ''})()
+            self.owner.choose_image(selected, key, label, str(defaults), feedback=self.status)
+            if not selected[key]:
+                return
+            def apply():
+                try:
+                    # Refresh metadata so choosing artwork cannot undo another edit.
+                    latest = self.find_game(entry)
+                    if latest is None:
+                        raise ValueError('Game metadata is no longer available. Refresh the library.')
+                    update_game(latest['folder'], latest['name'], latest.get('description', ''),
+                                **{key: selected[key]})
+                    self.owner.refresh()
+                    self.owner.manager.get_screen('home').create_game_cards()
+                    if self.owner.manager.has_screen('admin'):
+                        self.owner.manager.get_screen('admin').refresh_library_preview()
+                    self.refresh_library()
+                except (OSError, ValueError) as error:
+                    self.status.text = 'Could not save artwork: ' + str(error)
+            self.owner.confirm('Use ' + Path(selected[key]).name + ' for ' + game['name'] +
+                               '? A copy will be saved in the game folder; original images are kept.', apply)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.status.text = 'Could not choose default image: ' + str(error)
 
     def perform_refresh(self, dt):
         try:
@@ -221,6 +378,16 @@ class KioskControlsPopup(Popup):
             self.current_password_label.text = 'Current Ranger password: ' + cached
         else:
             self.current_password_label.text = 'Current password unavailable in this session. Return Home and sign in again to display it.'
+
+    def open_default_images_folder(self, button):
+        """Open the shared artwork folder in Windows File Explorer."""
+        try:
+            folder = Path(__file__).resolve().parents[1] / 'Default Images'
+            folder.mkdir(exist_ok=True)
+            os.startfile(str(folder))
+            self.status.text = 'Default Images opened in File Explorer. Add your approved images there.'
+        except OSError as error:
+            self.status.text = 'Could not open Default Images: ' + str(error)
 
     def browse(self, button):
         previous_disabled = button.disabled
