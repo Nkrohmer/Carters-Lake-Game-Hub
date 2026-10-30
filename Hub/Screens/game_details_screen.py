@@ -10,9 +10,12 @@ import os
 import subprocess
 import sys
 import threading
+import uuid
 from datetime import datetime
 
 from kivy.clock import Clock
+from kivy.core.text import Label as CoreLabel
+from kivy.metrics import dp
 from kivy.core.window import Window
 from kivy.graphics import Color, RoundedRectangle
 from kivy.uix.screenmanager import Screen
@@ -25,7 +28,9 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.image import AsyncImage, Image
 from kivy.uix.scrollview import ScrollView
 
+from game_details_effects import BubblePanel, BubbleZoomTransition
 from analytics import save_game_session
+from leaderboard import prepare_session, session_environment, collect_result, rankings
 
 
 # ------------------------------------------------------------
@@ -213,157 +218,165 @@ class GameDetailsScreen(Screen):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-
         self.current_game = None
-
-        # Information about the currently running game.
         self.game_running = False
         self.game_process = None
         self.overlay_process = None
         self.front_attempts = 0
 
-        # Blurred background image (same style as the home screen).
-        if os.path.isfile(BACKGROUND_FILE):
-            self.add_widget(
-                Image(
-                    source=BACKGROUND_FILE,
-                    fit_mode="cover",
-                    size_hint=(1, 1),
-                    pos_hint={"x": 0, "y": 0},
-                )
-            )
+        # Use the Home screen's background, dark translucent cards and white text.
+        add_rounded_background(self, (0.03, 0.10, 0.13, 1), radius=0)
+        backdrop_image = BACKGROUND_FILE if os.path.isfile(BACKGROUND_FILE) else os.path.join(HUB_DIR, 'assets', 'temp_background.png')
+        if os.path.isfile(backdrop_image):
+            self.add_widget(Image(source=backdrop_image, fit_mode='cover'))
+        root = BoxLayout(orientation='vertical', padding=(dp(28), dp(24)), spacing=dp(12))
+        top = BoxLayout(spacing=dp(18), size_hint_y=None, height=dp(58))
+        # No full-width dark banner; the bubble provides a unified reading surface.
+        back = PanelButton(text='< Back', size_hint_x=None, width=dp(120), font_size=dp(20), radius=dp(28))
+        back.bind(on_release=self.go_back)
+        top.add_widget(back)
+        root.add_widget(top)
 
-        main_layout = BoxLayout(
-            orientation="vertical",
-            padding=20,
-            spacing=10,
-        )
+        self.details_columns = BoxLayout(spacing=dp(18))
+        self.game_panel = BubblePanel(orientation='vertical', padding=(dp(46), dp(40)),
+                                   spacing=dp(12), size_hint_x=.64)
+        # Title, image, description and Play all belong to the same safe interior.
+        self.game_title = Label(text='Game', font_size=dp(30), bold=True,
+                                halign='center', valign='middle', shorten=True,
+                                shorten_from='right', size_hint_y=None, height=dp(54))
+        self.game_title.bind(size=lambda label, size: setattr(label, 'text_size', size))
+        self.game_panel.add_widget(self.game_title)
 
-        # Top navigation bar.
-        top_bar = BoxLayout(
-            orientation="horizontal",
-            size_hint_y=None,
-            height=55,
-        )
+        self.game_image = AsyncImage(fit_mode='contain', size_hint_y=.65)
+        self.game_panel.add_widget(self.game_image)
+        about = Label(text='ABOUT THIS GAME', color=(.72, .86, .85, 1),
+                      font_size=dp(14), bold=True, size_hint_y=None, height=dp(26))
+        self.game_panel.add_widget(about)
+        self.game_description = Label(text='', color=(1, 1, 1, 1), font_size=dp(21),
+                                      halign='center', valign='middle', size_hint_y=None)
+        self.game_description.bind(size=self.update_description_text,
+            texture_size=lambda label, size: setattr(label, 'height', max(self.description_viewport.height if hasattr(self, 'description_viewport') else dp(36), size[1])))
+        description_scroll = ScrollView(do_scroll_x=False, size_hint_y=.35)
+        self.description_viewport = description_scroll
+        self._description_fit = Clock.create_trigger(self.fit_description, 0)
+        description_scroll.bind(size=self._description_fit)
+        self.game_description.bind(text=self._description_fit)
+        description_scroll.add_widget(self.game_description)
+        self.game_panel.add_widget(description_scroll)
+        play = PanelButton(text='PLAY GAME', font_size=dp(24), bold=True,
+                           size_hint_y=None, height=dp(64), radius=dp(32))
+        play.bind(on_release=self.play_game)
+        self.game_panel.add_widget(play)
+        self.details_columns.add_widget(self.game_panel)
 
-        back_button = PanelButton(
-            text="< Back",
-            size_hint=(None, None),
-            size=(150, 50),
-            font_size=20,
-        )
+        self.leaderboard_panel = BubblePanel(phase=2, orientation='vertical', padding=(dp(46), dp(40)),
+                                          spacing=dp(12), size_hint_x=.36)
+        self.leaderboard_panel.add_widget(Label(text='LEADERBOARD', font_size=dp(24),
+            bold=True, color=(1, 1, 1, 1), size_hint_y=None, height=dp(42)))
+        self.ranking_description = Label(text='', font_size=dp(16), color=(.72, .86, .85, 1),
+                                         size_hint_y=None, height=dp(48), halign='center', valign='middle')
+        self.ranking_description.bind(size=lambda label, size: setattr(label, 'text_size', size))
+        self.leaderboard_panel.add_widget(self.ranking_description)
+        ranking_scroll = ScrollView(do_scroll_x=False)
+        self.ranking_rows = BoxLayout(orientation='vertical', spacing=dp(10), size_hint_y=None)
+        self.ranking_rows.bind(minimum_height=self.ranking_rows.setter('height'))
+        self.ranking_viewport = ranking_scroll
+        ranking_scroll.bind(height=self.resize_score_rows)
+        ranking_scroll.add_widget(self.ranking_rows)
+        self.leaderboard_panel.add_widget(ranking_scroll)
+        self.leaderboard_panel.add_widget(Label(text='Top 10 highlighted / Scroll for all saved results',
+            font_size=dp(13), color=(.72, .86, .85, 1), size_hint_y=None, height=dp(32)))
+        self.details_columns.add_widget(self.leaderboard_panel)
+        root.add_widget(self.details_columns)
+        self.add_widget(root)
+        self.bind(size=self.resize_details)
+        self.resize_details()
 
-        back_button.bind(on_release=self.go_back)
+    def resize_details(self, *args):
+        # Stack only for portrait displays; landscape kiosks show both cards together.
+        portrait = self.width < dp(850) and self.height > self.width
+        self.details_columns.orientation = 'vertical' if portrait else 'horizontal'
+        self.game_panel.size_hint_x = 1 if portrait else .64
+        self.leaderboard_panel.size_hint_x = 1 if portrait else .36
+        self.game_panel.size_hint_y = .62 if portrait else 1
+        self.leaderboard_panel.size_hint_y = .38 if portrait else 1
+        self.game_title.font_size = dp(24 if self.width < dp(1000) else 30)
 
-        top_bar.add_widget(back_button)
-        top_bar.add_widget(Label())
-        main_layout.add_widget(top_bar)
+    def fit_description(self, *args):
+        # Fill short descriptions generously; retain reading access for very long text.
+        width = max(dp(40), self.description_viewport.width - dp(12))
+        height = max(dp(30), self.description_viewport.height - dp(8))
+        chosen = dp(16)
+        for size in range(34, 15, -1):
+            measured = CoreLabel(text=self.game_description.text, font_size=dp(size),
+                                 font_name=self.game_description.font_name,
+                                 text_size=(width, None), halign='center')
+            measured.refresh()
+            if (measured.texture.size[1] if measured.texture else 0) <= height:
+                chosen = dp(size)
+                break
+        self.game_description.font_size = chosen
+        self.game_description.text_size = (width, None)
+        self.game_description.height = max(self.description_viewport.height,
+                                           self.game_description.texture_size[1])
 
-        # Game title.
-        self.game_title = Label(
-            text="Game Name",
-            font_size=32,
-            color=(1, 1, 1, 1),
-            size_hint_y=None,
-            height=60,
-        )
+    def refresh_leaderboard(self):
+        self.ranking_rows.clear_widgets()
+        self.ranking_description.text = ''
+        scores = []
+        try:
+            config, scores = rankings(self.current_game['folder'], limit=None)
+            if not config.get('enabled'):
+                scores = []
+        except (OSError, ValueError, TypeError, KeyError):
+            scores = []
+        if not scores:
+            message = Label(text='Leaderboards are not available at this time.', font_size=dp(21),
+                            color=(.87, .93, .92, 1), halign='center', valign='middle',
+                            size_hint_y=None, height=dp(150))
+            message.bind(size=lambda label, size: setattr(label, 'text_size', size))
+            self.ranking_rows.add_widget(message)
+            return
+        metric = config['metric']
+        timed = metric == 'completion_time_seconds'
+        rule = 'Lowest wins' if config['direction'] == 'lower' else 'Highest wins'
+        self.ranking_description.text = ('Finish time / ' if timed else 'Score / ') + rule + f' / {len(scores)} saved'
+        for place, score in enumerate(scores, start=1):
+            if place == 11:
+                self.ranking_rows.add_widget(Label(text='MORE SAVED RESULTS', color=(.72, .86, .85, 1),
+                    font_size=dp(13), size_hint_y=None, height=dp(32)))
+            value = (f"{score[metric]:,.3f}".rstrip('0').rstrip('.') + ' sec'
+                     if timed else f"{score[metric]:,}")
+            row = BoxLayout(padding=(dp(10), dp(4)), spacing=dp(10),
+                            size_hint_y=None, height=dp(64))
+            shade = (.10, .30, .32, .94) if place <= 10 else (.12, .17, .20, .88)
+            add_rounded_background(row, shade, radius=dp(10))
+            row.add_widget(Label(text=str(place).zfill(2), font_size=dp(19),
+                                 color=(.72, .86, .85, 1), size_hint_x=None, width=dp(44)))
+            player = str(score.get('player_code') or '---')
+            row.add_widget(Label(text=player, font_size=dp(19), bold=True,
+                                 color=(.87, .97, .96, 1), size_hint_x=None, width=dp(60)))
+            row.add_widget(Label(text=value, font_size=dp(23), bold=True,
+                                 color=(1, 1, 1, 1), shorten=True))
+            row.is_score_row = True
+            self.ranking_rows.add_widget(row)
+        self.resize_score_rows()
 
-        main_layout.add_widget(self.game_title)
+    def resize_score_rows(self, *args):
+        height = max(dp(36), min(dp(64), self.ranking_viewport.height / 10 - dp(10)))
+        for row in self.ranking_rows.children:
+            if getattr(row, 'is_score_row', False):
+                row.height = height
 
-        # Game image or GIF.
-        self.game_image = AsyncImage(
-            fit_mode="contain",
-        )
+    def on_pre_enter(self, *args):
+        self.game_panel.start()
+        self.leaderboard_panel.start()
+        if self.current_game:
+            self.refresh_leaderboard()
 
-        image_frame = BoxLayout(
-            padding=10,
-            size_hint_x=0.5,
-            pos_hint={"center_x": 0.5},
-        )
-        add_rounded_background(image_frame, PANEL_COLOR)
-        image_frame.add_widget(self.game_image)
-
-        main_layout.add_widget(image_frame)
-
-        # Game description.
-        self.game_description = Label(
-            text="Game description",
-            font_size=30,
-            color=(1, 1, 1, 1),
-            size_hint_y=None,
-            height=40,
-            halign="center",
-            valign="middle",
-        )
-
-        self.game_description.bind(
-            size=self.update_description_text,
-        )
-
-        self.game_description.bind(
-            texture_size=lambda label, size: setattr(
-                label,
-                "height",
-                max(20, size[1]),
-                
-            ),
-        )
-
-        description_scroll = ScrollView(
-            size_hint_y=1,
-            do_scroll_x=False,
-        )
-
-        description_scroll.add_widget(
-            self.game_description,
-        )
-
-        description_frame = BoxLayout(
-            size_hint=(0.5, 0.25),
-            pos_hint={"center_x": 0.5},
-            padding=30,
-        )
-        add_rounded_background(description_frame, PANEL_COLOR)
-        description_frame.add_widget(description_scroll)
-
-        main_layout.add_widget(description_frame)
-
-        # Play button.
-        play_button = PanelButton(
-            text="PLAY GAME",
-            size_hint=(0.2, None),
-            height=75,
-            pos_hint={"center_x": 0.5},
-            font_size=26,
-        )
-
-        play_button.bind(on_release=self.play_game)
-        main_layout.add_widget(play_button)
-
-        # Leaderboard placeholder.
-        self.leaderboard = Label(
-            text=(
-                "HIGH SCORES\n"
-                "Leaderboard information will appear here."
-            ),
-            font_size=18,
-            color=(1, 1, 1, 1),
-            size_hint_y=None,
-            height=100,
-            halign="center",
-        )
-
-        leaderboard_frame = BoxLayout(
-            size_hint=(0.3, None),
-            height=100,
-            pos_hint={"center_x": 0.5},
-        )
-        add_rounded_background(leaderboard_frame, PANEL_COLOR)
-        leaderboard_frame.add_widget(self.leaderboard)
-
-        #main_layout.add_widget(leaderboard_frame)
-
-        self.add_widget(main_layout)
+    def on_leave(self, *args):
+        self.game_panel.stop()
+        self.leaderboard_panel.stop()
 
     # --------------------------------------------------------
     # DISPLAY GAME INFORMATION
@@ -372,6 +385,7 @@ class GameDetailsScreen(Screen):
     def show_game(self, game_info):
 
         self.current_game = game_info
+        self.refresh_leaderboard()
 
         self.game_title.text = game_info.get(
             "name",
@@ -411,9 +425,20 @@ class GameDetailsScreen(Screen):
         )
 
     def go_back(self, button):
+        manager = self.manager
+        if manager.transition.is_active:
+            return
+        previous = manager.transition
+        transition = BubbleZoomTransition(reverse=True, duration=.48)
 
-        self.manager.transition.direction = "right"
-        self.manager.current = "home"
+        def restore(*args):
+            transition.unbind(on_complete=restore)
+            if manager.transition is transition:
+                manager.transition = previous
+
+        transition.bind(on_complete=restore)
+        manager.transition = transition
+        manager.current = 'home'
 
     # --------------------------------------------------------
     # LAUNCH GAME
@@ -484,23 +509,8 @@ class GameDetailsScreen(Screen):
         )
         content.add_widget(player_type)
 
-#        content.add_widget(Label(
-#            text="Age in years",
-#            size_hint_y=None,
-#            height=28,
-#        ))
-        age_input = TextInput(
-            hint_text="Enter age",
-            multiline=False,
-            input_filter="int",
-            size_hint_y=None,
-            height=48,
-            font_size=20,
-        )
-        #content.add_widget(age_input)
-
         content.add_widget(Label(
-            text="Player Name",
+            text="Player Name (three letters)",
             size_hint_y=None,
             height=32,
         ))
@@ -515,7 +525,7 @@ class GameDetailsScreen(Screen):
             text=lambda instance, value: setattr(
                 instance, "text", "".join(
                     character for character in value.upper()
-                    if character.isalpha()
+                    if 'A' <= character <= 'Z'
                 )[:3]
             )
         )
@@ -548,37 +558,19 @@ class GameDetailsScreen(Screen):
             popup.dismiss()
 
         def submit_session(instance):
-            age_text = age_input.text.strip()
             code = code_input.text.strip().upper()
-            category = player_type.text.lower()
-
-#            if not age_text:
-#                status.text = "Please enter an age."
-#                return
-
-#            age = int(age_text)
-#            if age < 1 or age > 120:
-#                status.text = "Please enter an age from 1 to 120."
-#                return
-
-#            if len(code) != 3 or not code.isalpha():
-#                status.text = "Please enter exactly three letters."
-#                return
-
-            # Use 18 as the adult/child cutoff. Change this if the
-            # project sponsor defines the categories differently.
-#            expected_category = "adult" if age >= 18 else "child"
-#            if category.lower() != expected_category:
-#                status.text = (
-#                    "Please check the age and player category. "
-#                    "Under 18 is Child; 18+ is Adult."
-#                )
-#                return
+            category = player_type.text.strip().lower()
+            if len(code) != 3 or not code.isascii() or not code.isalpha():
+                status.text = 'Please enter exactly three letters for the player name.'
+                return
+            if category not in ('child', 'adult'):
+                status.text = 'Please choose Child or Adult.'
+                return
 
             popup.dismiss()
             self.launch_game_with_player_info(
                 player_type=category,
-                age=18,
+                age="",
                 player_code=code,
             )
 
@@ -597,6 +589,9 @@ class GameDetailsScreen(Screen):
         game_folder = self.current_game.get("folder", "")
         executable_path = os.path.join(game_folder, executable_name)
 
+        play_session_id = uuid.uuid4().hex
+        result_context = prepare_session(game_folder, player_code=player_code,
+                                         player_type=player_type, session_id=play_session_id)
         start_time = datetime.now()
 
         print("Launching game:", game_name)
@@ -607,6 +602,7 @@ class GameDetailsScreen(Screen):
             game_process = subprocess.Popen(
                 [executable_path],
                 cwd=game_folder,
+                env=session_environment(result_context),
             )
 
         except Exception as error:
@@ -649,6 +645,8 @@ class GameDetailsScreen(Screen):
                 player_type,
                 age,
                 player_code,
+                result_context,
+                play_session_id,
             ),
             daemon=True,
         )
@@ -752,6 +750,8 @@ class GameDetailsScreen(Screen):
         player_type,
         age,
         player_code,
+        result_context=None,
+        play_session_id=None,
     ):
 
         game_process.wait()
@@ -788,6 +788,7 @@ class GameDetailsScreen(Screen):
                 player_type=player_type,
                 age=age,
                 player_code=player_code,
+                session_id=play_session_id,
             )
 
         except Exception as error:
@@ -795,6 +796,19 @@ class GameDetailsScreen(Screen):
                 "Could not save game session:",
                 error,
             )
+
+        # Result collection is separate from visitor analytics and cannot block launch.
+        collect_result(result_context)
+        Clock.schedule_once(self.refresh_ranger_health, 0)
+
+    def refresh_ranger_health(self, dt):
+        if self.manager.has_screen('settings'):
+            self.manager.get_screen('settings').refresh()
+        if self.manager.has_screen('admin'):
+            self.manager.get_screen('admin').refresh_library_preview()
+
+    def show_leaderboard(self, button=None):
+        self.refresh_leaderboard()
 
     # --------------------------------------------------------
     # RETURN TO GAME HUB

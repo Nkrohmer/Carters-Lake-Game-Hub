@@ -27,7 +27,7 @@ def wrapped_label(text, height=65):
 
 
 class KioskControlsPopup(Popup):
-    def __init__(self, owner, section='directory', **kwargs):
+    def __init__(self, owner, section='directory', selected_folder=None, **kwargs):
         titles = {'directory': 'Directories', 'health': 'Library Health', 'access': 'Ranger Password'}
         if section not in titles:
             raise ValueError('Unknown Ranger controls section.')
@@ -38,7 +38,8 @@ class KioskControlsPopup(Popup):
         self.section = section
         self.owner = owner
         self.report = None
-        self.issues_only = True
+        # A targeted preview opens all games so a just-repaired selection is still visible.
+        self.issues_only = selected_folder is None
         self.expanded = {}
         content = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
         background(content, PAPER)
@@ -93,11 +94,32 @@ class KioskControlsPopup(Popup):
         self.filter_button = action_button('Show All Games', self.toggle_health_filter, color=WATER)
         controls.add_widget(self.filter_button)
         health_root.add_widget(controls)
+        self.selected_health_folder = selected_folder
+        self.health_columns = BoxLayout(spacing=dp(16))
+        game_list = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(10), size_hint_x=.33)
+        background(game_list, PAPER)
+        game_list.add_widget(text_label('Choose a game', 20, WATER, bold=True,
+                                        size_hint_y=None, height=dp(36)))
         health_scroll = ScrollView(do_scroll_x=False)
-        self.health_rows = BoxLayout(orientation='vertical', spacing=dp(10), size_hint_y=None)
+        self.health_rows = BoxLayout(orientation='vertical', spacing=dp(12), size_hint_y=None)
         self.health_rows.bind(minimum_height=self.health_rows.setter('height'))
         health_scroll.add_widget(self.health_rows)
-        health_root.add_widget(health_scroll)
+        game_list.add_widget(health_scroll)
+        self.health_columns.add_widget(game_list)
+        detail_panel = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(10), size_hint_x=.67)
+        background(detail_panel, PAPER)
+        self.health_detail_title = text_label('Issues and repair options', 21, WATER, bold=True,
+                                              size_hint_y=None, height=dp(54), shorten=True)
+        detail_panel.add_widget(self.health_detail_title)
+        detail_scroll = ScrollView(do_scroll_x=False)
+        self.health_detail_rows = BoxLayout(orientation='vertical', spacing=dp(16), size_hint_y=None)
+        self.health_detail_rows.bind(minimum_height=self.health_detail_rows.setter('height'))
+        detail_scroll.add_widget(self.health_detail_rows)
+        detail_panel.add_widget(detail_scroll)
+        self.health_columns.add_widget(detail_panel)
+        self.health_game_list = game_list
+        self.health_detail_panel = detail_panel
+        health_root.add_widget(self.health_columns)
         health_root.add_widget(text_label('Checks cover manifests and file presence, not game execution.', 12, MUTED,
                                           size_hint_y=None, height=dp(32)))
 
@@ -149,6 +171,12 @@ class KioskControlsPopup(Popup):
             self.size = (min(dp(900), Window.width * .92), min(dp(580), Window.height * .86))
         else:
             self.size = (min(dp(1320), Window.width * .92), Window.height * .90)
+        stacked = self.width < dp(780)
+        self.health_columns.orientation = 'vertical' if stacked else 'horizontal'
+        self.health_game_list.size_hint_x = 1 if stacked else .33
+        self.health_detail_panel.size_hint_x = 1 if stacked else .67
+        self.health_game_list.size_hint_y = .35 if stacked else 1
+        self.health_detail_panel.size_hint_y = .65 if stacked else 1
         narrow = self.width < dp(700)
         self.action_grid.cols = 1 if narrow else 3
         self.action_grid.height = dp(164 if narrow else 48)
@@ -174,107 +202,93 @@ class KioskControlsPopup(Popup):
 
     def render_health(self):
         self.health_rows.clear_widgets()
+        self.health_detail_rows.clear_widgets()
         self.filter_button.text = 'Show All Games' if self.issues_only else 'Issues Only'
         if not self.report:
             return
         if self.report['error']:
-            notice = wrapped_label('SEVERE - ' + self.report['error'] + '\nOpen Directories, select the correct games folder, then refresh.', 150)
-            notice.color = DANGER
-            self.health_rows.add_widget(notice)
-            self.health_rows.add_widget(action_button('Open Directories', self.owner.open_directory, size_hint_y=None, height=dp(60)))
+            self.health_detail_title.text = 'Library unavailable'
+            self.health_detail_rows.add_widget(self.health_text('SEVERE - ' + self.report['error'], DANGER))
+            self.health_detail_rows.add_widget(self.health_text('Open Directories, choose the correct games folder, then Refresh Library.'))
+            self.health_detail_rows.add_widget(action_button('Open Directories', self.owner.open_directory,
+                                                color=WATER, size_hint_y=None, height=dp(60)))
             return
         entries = [entry for entry in self.report['entries'] if entry['issues'] or not self.issues_only]
+        entries.sort(key=lambda entry: {'severe': 0, 'warning': 1, 'healthy': 2}[entry_severity(entry)])
         if not entries:
-            message = 'No issues found. Choose Show All Games to review the library.' if self.report['entries'] else 'No game folders found. Check the Directory tab.'
-            self.health_rows.add_widget(wrapped_label(message, 90))
+            self.health_detail_title.text = 'Library Health'
+            message = ('No issues found. Choose Show All Games to review healthy games.'
+                       if self.report['entries'] else 'No game folders found. Open Directories to check the games folder.')
+            self.health_detail_rows.add_widget(self.health_text(message, FOREST))
+            self.selected_health_folder = None
+            return
+        selected = next((entry for entry in entries if entry['folder'] == self.selected_health_folder), entries[0])
+        self.selected_health_folder = selected['folder']
         for entry in entries:
-            block = BoxLayout(orientation='vertical', spacing=dp(6), padding=dp(10), size_hint_y=None)
-            block.bind(minimum_height=block.setter('height'))
-            background(block, PAPER, 10)
             severity = entry_severity(entry)
             shade = DANGER if severity == 'severe' else WARNING_COLOR if severity == 'warning' else FOREST
-            state = {'severe': 'SEVERE / Cannot load or start', 'warning': 'WARNING / Can still run', 'healthy': 'Healthy'}[severity]
+            active = entry['folder'] == self.selected_health_folder
+            card = BoxLayout(orientation='vertical', spacing=dp(6), padding=dp(8),
+                             size_hint_y=None, height=dp(116))
+            background(card, SURFACE)
+            # Selection uses lake blue; severity is a separate text badge.
+            button = Button(text=entry['name'], background_color=WATER if active else PALE,
+                            color=WHITE if active else INK, font_size=dp(17),
+                            size_hint_y=None, height=dp(58))
+            button.bind(on_release=lambda b, folder=entry['folder']: self.select_health_game(folder))
+            card.add_widget(button)
+            count = len(entry['issues'])
+            caption = ('SEVERE' if severity == 'severe' else 'WARNING' if severity == 'warning' else 'HEALTHY')
+            caption += f' / {count} issue(s)'
             if entry['hidden']:
-                state += ' / Hidden'
-            heading = action_button(entry['name'] + ' / ' + state, lambda b: None,
-                                     color=shade, size_hint_y=None, height=dp(64))
-            block.add_widget(heading)
-            details = BoxLayout(
-                orientation='vertical', spacing=dp(20), size_hint_y=None
-            )
-            details.bind(minimum_height=details.setter('height'))
+                caption += ' / Hidden'
+            card.add_widget(text_label(caption, 13, shade, bold=True))
+            self.health_rows.add_widget(card)
+        self.show_health_details(selected)
 
-            for number, message in enumerate(entry['issues'], start=1):
-                level, hint = issue_guidance(message)
-                shade = DANGER if level == 'severe' else WARNING_COLOR
+    def select_health_game(self, folder):
+        self.selected_health_folder = folder
+        self.render_health()
 
-                # Each issue owns its text and buttons in one separate card.
-                issue_card = BoxLayout(
-                    orientation='vertical', padding=dp(16),
-                    spacing=dp(12), size_hint_y=None
-                )
-                issue_card.bind(minimum_height=issue_card.setter('height'))
-                background(issue_card, SURFACE, 12)
+    def health_text(self, words, color=INK, bold=False, size=17):
+        label = Label(text=words, color=color, bold=bold, font_size=dp(size),
+                      halign='left', valign='top', size_hint_y=None)
+        label.bind(width=lambda widget, width: setattr(widget, 'text_size', (width, None)),
+                   texture_size=lambda widget, texture: setattr(widget, 'height', texture[1] + dp(12)))
+        return label
 
-                badge = text_label(
-                    'ISSUE ' + str(number) + ' / ' + level.upper(),
-                    17, shade, bold=True,
-                    size_hint_y=None, height=dp(32)
-                )
-                issue_card.add_widget(badge)
-
-                for words, bold in ((message, True), ('How to fix: ' + hint, False)):
-                    label = Label(
-                        text=words, color=INK, font_size=dp(18),
-                        bold=bold, halign='left', valign='top',
-                        size_hint_y=None
-                    )
-                    label.bind(
-                        width=lambda widget, width: setattr(
-                            widget, 'text_size', (width, None)
-                        ),
-                        texture_size=lambda widget, size: setattr(
-                            widget, 'height', size[1] + dp(10)
-                        )
-                    )
-                    issue_card.add_widget(label)
-
-                actions = BoxLayout(
-                    spacing=dp(12), size_hint_y=None, height=dp(64)
-                )
-                action = self.issue_action(message)
-                actions.add_widget(action_button(
-                    action[0],
-                    lambda b, item=entry, msg=message: self.fix_issue(item, msg),
-                    color=shade
-                ))
-                if action[1] == 'image':
-                    actions.add_widget(action_button(
-                        'Choose Default Image',
-                        lambda b, item=entry, msg=message: self.default_image(item, msg),
-                        color=TEAL
-                    ))
-                issue_card.add_widget(actions)
-                details.add_widget(issue_card)
-
-            if not entry['issues']:
-                details.add_widget(wrapped_label('File checks passed. This does not test game play.', 60))
-            key = entry['folder']
-            if self.expanded.get(key, bool(entry['issues'])):
-                block.add_widget(details)
-            def toggle(b, container=block, label=details, folder=key):
-                is_open = label.parent is container
-                self.expanded[folder] = not is_open
-                if is_open:
-                    container.remove_widget(label)
-                else:
-                    container.add_widget(label)
-            heading.bind(on_release=toggle)
-            self.health_rows.add_widget(block)
+    def show_health_details(self, entry):
+        self.health_detail_rows.clear_widgets()
+        self.health_detail_title.text = entry['name'] + ' / Issues and fixes'
+        if not entry['issues']:
+            self.health_detail_rows.add_widget(self.health_text('Healthy - file checks passed.', FOREST, bold=True))
+            self.health_detail_rows.add_widget(self.health_text('No missing files or manifest issues detected. These checks do not test actual game play.'))
+            return
+        for number, message in enumerate(entry['issues'], start=1):
+            level, hint = issue_guidance(message)
+            shade = DANGER if level == 'severe' else WARNING_COLOR
+            card = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(10), size_hint_y=None)
+            card.bind(minimum_height=card.setter('height'))
+            background(card, SURFACE)
+            card.add_widget(self.health_text('ISSUE ' + str(number) + ' / ' + level.upper(), shade, bold=True, size=15))
+            card.add_widget(self.health_text(message, bold=True, size=18))
+            card.add_widget(self.health_text('How to fix: ' + hint))
+            actions = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(62))
+            action = self.issue_action(message)
+            # Repair buttons use action colors, never the severity warning colors.
+            actions.add_widget(action_button(action[0],
+                lambda b, item=entry, msg=message: self.fix_issue(item, msg), color=TEAL))
+            if action[1] == 'image':
+                actions.add_widget(action_button('Choose Default Image',
+                    lambda b, item=entry, msg=message: self.default_image(item, msg), color=FOREST))
+            card.add_widget(actions)
+            self.health_detail_rows.add_widget(card)
 
     @staticmethod
     def issue_action(message):
         text = message.lower()
+        if text.startswith('leaderboard:'):
+            return 'Leaderboard Setup', 'folder'
         if ('thumbnail' in text or 'details image' in text) and not any(word in text for word in ('outside', 'invalid', 'skips')):
             return 'Edit Artwork', 'image'
         if 'description' in text and 'skips' not in text:

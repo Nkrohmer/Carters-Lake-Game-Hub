@@ -39,6 +39,7 @@ from Screens.game_details_screen import GameDetailsScreen
 from Screens.admin_menu_screen import AdminMenuScreen
 from Screens.analytics_screen import AnalyticsScreen
 from Screens.settings_screen import SettingsScreen
+from tap_feedback import install_tap_feedback
 
 Config.set('input', 'mouse', 'mouse,disable_multitouch')
 
@@ -78,6 +79,8 @@ class CartersLakeApp(App):
         # Visitors start at the new welcome page.
         screen_manager.current = "welcome"
 
+        self.tap_feedback = install_tap_feedback(screen_manager)
+        self.bind(on_stop=lambda *args: self.tap_feedback.dispose())
         return screen_manager
 
 

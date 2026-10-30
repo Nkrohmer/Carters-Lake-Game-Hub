@@ -1,6 +1,7 @@
 """Read-only library checks. No game files are modified or launched."""
 
 import json
+from leaderboard import health_issues
 
 from game_loader import safe_path
 from hub_config import get_games_directory
@@ -205,6 +206,9 @@ def inspect_library():
 
         report["entries"].append(entry)
 
+    # Leaderboard configuration is optional and never changes launch readiness.
+    for entry in report['entries']:
+        entry['issues'].extend(health_issues(root / entry['folder']))
     return report
 
 
@@ -263,6 +267,8 @@ WARNING_COLOR = (0.64, 0.40, 0.04, 1)
 def issue_guidance(message):
     """Return severity and practical next steps for one scanner message."""
     text = message.lower()
+    if text.startswith('leaderboard:'):
+        return 'warning', 'The game can still run. Open its game folder and review leaderboard.json with your developer. Use the integration guide in Hub/docs. A supported game must write its result to GAME_HUB_RESULT_PATH before closing; completion_time_seconds is the game finish time, not launcher session duration. Do not invent scores for older games.'
     if 'executable' in text:
         return 'severe', 'Game cannot start. Ask the developer for the complete Windows game build, including its EXE and supporting folders. Copy the complete build into this game folder, then refresh Library Health.'
     if any(word in text for word in ('outside', 'safely', 'launcher skips', 'game.json', 'name field')):

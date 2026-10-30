@@ -8,6 +8,7 @@ from kivy.clock import Clock
 from kivy.graphics import Color, RoundedRectangle
 from kivy.uix.popup import Popup
 from kivy.uix.screenmanager import Screen
+from game_details_effects import BubbleZoomTransition, WaterHeader, BubblePanel
 from kivy.uix.anchorlayout import AnchorLayout
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
@@ -16,6 +17,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.image import Image
+from kivy.uix.behaviors import ButtonBehavior
 from kivy.metrics import dp
 
 from game_loader import load_games
@@ -82,6 +84,9 @@ class PanelButton(Button):
     """Flat, dark, semi-transparent rounded button."""
 
     def __init__(self, **kwargs):
+        radius = kwargs.pop("radius", [0, 0, 8, 8])
+        if isinstance(radius, (int, float)):
+            radius = [radius]
         kwargs.setdefault("background_normal", "")
         kwargs.setdefault("background_down", "")
         kwargs.setdefault("background_color", (0, 0, 0, 0))
@@ -90,7 +95,7 @@ class PanelButton(Button):
         self._color_instr = add_rounded_background(
             self,
             PANEL_COLOR,
-            radius=[0, 0, 8, 8],
+            radius=radius,
         )
         self.bind(
             on_press=self._on_press_style,
@@ -102,6 +107,11 @@ class PanelButton(Button):
 
     def _on_release_style(self, *args):
         self._color_instr.rgba = PANEL_COLOR
+
+
+class ClickableGameImage(ButtonBehavior, Image):
+    """The image remains a touch target while the bubble behind it moves."""
+    pass
 
 
 class HomeScreen(Screen):
@@ -124,26 +134,24 @@ class HomeScreen(Screen):
 
         top_bar = FloatLayout(
             size_hint_y=None,
-            height=105,
+            height=dp(130),
         )
 
-        header_box = BoxLayout(
+        header_box = WaterHeader(
             orientation="vertical",
             size_hint=(None, None),
-            size=(dp(520), dp(105)),
+            size=(dp(660), dp(130)),
             spacing=dp(0),
-            padding=[dp(5), dp(2), dp(5), dp(2)],
+            padding=[dp(55), dp(16), dp(55), dp(16)],
             pos_hint={
                 "center_x": 0.5,
                 "center_y": 0.5,
             },
         )
 
-        add_rounded_background(
-            header_box,
-            PANEL_COLOR,
-            radius=[8, 8, 8, 8],
-        )
+        self.home_water_header = header_box
+        self.bind(width=lambda screen, width: setattr(header_box, 'width', min(dp(660), max(dp(240), width - dp(40)))))
+        header_box.width = min(dp(660), max(dp(240), self.width - dp(40)))
 
         title = Label(
             text="Carters Lake Game Hub",
@@ -168,13 +176,13 @@ class HomeScreen(Screen):
 
         self.game_grid = GridLayout(
             cols=2,
-            spacing=[10, 20],
-            padding=[0, 200, 0, 0],
+            spacing=[dp(20), dp(20)],
+            padding=[0, dp(24), 0, dp(12)],
             size_hint=(None, None),
-            width=dp(1100),
+            width=dp(1320),
             col_force_default=True,
-            col_default_width=dp(545),
-            row_default_height=280,
+            col_default_width=dp(650),
+            row_default_height=dp(430),
             row_force_default=True,
         )
         self.game_grid.bind(
@@ -200,6 +208,9 @@ class HomeScreen(Screen):
         game_scroll.add_widget(grid_container)
         main_layout.add_widget(game_scroll)
 
+        self.game_bubbles = []
+        self.bind(width=self.resize_game_grid)
+        self.resize_game_grid()
         self.create_game_cards()
         self.add_widget(main_layout)
 
@@ -276,99 +287,48 @@ class HomeScreen(Screen):
         )
 
 
+    def resize_game_grid(self, *args):
+        available = max(dp(240), self.width - dp(56))
+        width = min(dp(1320), available)
+        columns = 2 if width >= dp(900) else 1
+        card_width = (width - dp(20) * (columns - 1)) / columns
+        self.game_grid.cols = columns
+        self.game_grid.width = width
+        self.game_grid.col_default_width = card_width
+        self.game_grid.row_default_height = max(dp(380), min(dp(440), card_width * .67))
+
     def create_game_cards(self):
+        # Dispose old animation timers before refreshing visibility or ordering.
+        for bubble in getattr(self, 'game_bubbles', []):
+            bubble.stop()
+        self.game_bubbles = []
         self.game_grid.clear_widgets()
         games = load_games()
-        
         if not games:
-            self.game_grid.add_widget(
-                Label(
-                    text="No installed games are currently shown.",
-                    color=(1, 1, 1, 1),
-                )
-            )
-
-        for game_info in games:
-            game_card = BoxLayout(
-                orientation="vertical",
-                size_hint_y=None,
-                height=280,
-                spacing=0,
-            )
-
-            thumbnail_path = game_info.get(
-                "thumbnail_path", ""
-            )
-
-            thumb_holder = AnchorLayout(
-                anchor_x="center",
-                anchor_y="bottom",
-            )
-            thumb_frame = BoxLayout(
-                size_hint=(1, 1),
-                padding=[0,15,0,0],
-            )
-            add_rounded_background(
-                thumb_frame,
-                PANEL_COLOR,
-                radius=[8, 8, 0, 0],
-            )
-
-            if os.path.isfile(thumbnail_path):
-                game_image = Image(
-                    source=thumbnail_path,
-                    fit_mode="contain",
-                    allow_stretch=True,
-                )
-
-                from kivy.uix.behaviors import ButtonBehavior
-
-                class ClickableImage(ButtonBehavior, Image):
-                    pass
-
-                clickable_image = ClickableImage(
-                    source=thumbnail_path,
-                    fit_mode="contain",
-                )
-
-                clickable_image.bind(
-                    on_release=lambda instance, game=game_info:
-                    self.open_game(game)
-                )
-
-                game_image = clickable_image
-
+            self.game_grid.add_widget(Label(text='No installed games are currently shown.', color=(1, 1, 1, 1)))
+        for index, game_info in enumerate(games):
+            card = BubblePanel(phase=index * 1.7, orientation='vertical', spacing=dp(10),
+                               size_hint_y=None, height=self.game_grid.row_default_height)
+            thumbnail = game_info.get('thumbnail_path', '')
+            if thumbnail and os.path.isfile(thumbnail):
+                image = ClickableGameImage(source=thumbnail, fit_mode='contain')
+                image.bind(on_release=lambda widget, game=game_info: self.open_game(game))
+                card.add_widget(image)
             else:
-                game_image = Label(
-                    text="No Thumbnail",
-                    color=(1, 1, 1, 1),
-                )
-
-            thumb_frame.add_widget(game_image)
-            thumb_holder.add_widget(thumb_frame)
-
-            game_button = PanelButton(
-                text=game_info.get("name", "Unknown Game"),
-                size_hint=(1, None),
-                height=58,
-                font_size=22,
-            )
-            game_button.bind(
-                on_release=lambda button, game=game_info:
-                self.open_game(game)
-            )
-
-            game_card.add_widget(thumb_holder)
-            button_holder = AnchorLayout(
-                anchor_x="center",
-                anchor_y="center",
-                size_hint_y=None,
-                height=58,
-            )
-
-            button_holder.add_widget(game_button)
-            game_card.add_widget(button_holder)
-            self.game_grid.add_widget(game_card)
+                card.add_widget(Label(text='No thumbnail available', color=(1, 1, 1, 1), font_size=dp(18)))
+            button = Button(text=game_info.get('name', 'Unknown Game'),
+                                 size_hint_y=None, height=dp(58), font_size=dp(22),
+                                 halign='center', valign='middle', color=(1, 1, 1, 1),
+                                 background_normal='', background_down='', background_color=(0, 0, 0, 0))
+            button.shorten = True
+            button.shorten_from = 'right'
+            button.bind(size=lambda widget, size: setattr(widget, 'text_size', (max(0, size[0] - dp(20)), size[1])))
+            button.bind(on_release=lambda widget, game=game_info: self.open_game(game))
+            card.add_widget(button)
+            self.game_grid.add_widget(card)
+            self.game_bubbles.append(card)
+            if self.manager and self.manager.current == 'home':
+                card.start()
 
     def on_pre_enter(self, *args):
         # Returning to the public launcher ends the Ranger display session.
@@ -377,18 +337,36 @@ class HomeScreen(Screen):
 
     # Inactivity timer.
     def on_enter(self, *args):
+        self.home_water_header.start()
+        for bubble in self.game_bubbles:
+            bubble.start()
         self.reset_inactivity_timer()
     def on_leave(self, *args):
+        self.home_water_header.stop()
+        for bubble in self.game_bubbles:
+            bubble.stop()
         Clock.unschedule(self.return_to_welcome)
     def on_touch_down(self, touch):
         self.reset_inactivity_timer()
         return super().on_touch_down(touch)
 
     def open_game(self, game_info):
-        self.manager.transition.direction = "left"
-        details_screen = self.manager.get_screen("details")
+        manager = self.manager
+        if manager.transition.is_active:
+            return
+        details_screen = manager.get_screen('details')
         details_screen.show_game(game_info)
-        self.manager.current = "details"
+        previous = manager.transition
+        transition = BubbleZoomTransition(duration=.48)
+
+        def restore(*args):
+            transition.unbind(on_complete=restore)
+            if manager.transition is transition:
+                manager.transition = previous
+
+        transition.bind(on_complete=restore)
+        manager.transition = transition
+        manager.current = 'details'
 
     def open_admin(self, button):
         self.shift_on = False
