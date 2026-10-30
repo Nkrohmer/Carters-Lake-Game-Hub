@@ -20,6 +20,7 @@ from library_health import inspect_library, entry_severity, issue_guidance, WARN
 from game_management import update_game, set_hidden, save_order
 from Screens.arrange_games import ArrangeGamesPopup
 from Screens.kiosk_controls import KioskControlsPopup
+from Screens.leaderboard_settings import LeaderboardSettingsPopup
 
 
 class SettingsScreen(Screen):
@@ -65,7 +66,19 @@ class SettingsScreen(Screen):
         games_scroll = ScrollView(do_scroll_x=False)
         games_scroll.add_widget(self.rows)
         library.add_widget(games_scroll)
-        self.library_panels.add_widget(library)
+        library_column = BoxLayout(orientation='vertical', spacing=dp(14))
+        library_column.add_widget(library)
+        leaderboards = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(8), size_hint_y=None)
+        leaderboards.bind(minimum_height=leaderboards.setter('height'))
+        background(leaderboards, SURFACE)
+        leaderboards.add_widget(text_label('Leaderboard Settings', 23, WATER, bold=True,
+                                           size_hint_y=None, height=dp(34)))
+        leaderboards.add_widget(text_label('Choose a game to review saved results and manage its leaderboard.',
+                                           15, MUTED, size_hint_y=None, height=dp(44)))
+        leaderboards.add_widget(action_button('Open Leaderboard Settings',
+            lambda button: self.open_leaderboard(), color=WATER, size_hint_y=None, height=dp(56)))
+        library_column.add_widget(leaderboards)
+        self.library_panels.add_widget(library_column)
         health = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(10))
         background(health, SURFACE)
         health.add_widget(text_label('Library Health', 23, bold=True, size_hint_y=None, height=dp(40)))
@@ -147,8 +160,7 @@ class SettingsScreen(Screen):
             report = {'error': str(error), 'entries': []}
         if report['error']:
             self.health_summary.text = 'Library check unavailable'
-            self.add_health_notice('Check Directories', report['error'] +
-                                   '\nSelect the correct games folder, then Refresh Games.', DANGER)
+            self.add_health_notice('Check Directories', 'The game library could not be checked. Open Library Health for details.', DANGER)
             return
         issues = [entry for entry in report['entries'] if entry['issues']]
         severe = sum(entry_severity(entry) == 'severe' for entry in issues)
@@ -157,7 +169,7 @@ class SettingsScreen(Screen):
         if not issues:
             self.add_health_notice('No issues found' if report['entries'] else 'No games found',
                                    'File checks passed. This does not test game play.' if report['entries'] else
-                                   'Choose Directories and add complete game folders, then refresh.', FOREST)
+                                   'No game folders were detected.', FOREST)
         # Show blocked games first, while preserving the scanner order within each group.
         issues.sort(key=lambda entry: entry_severity(entry) != 'severe')
         for entry in issues:
@@ -167,13 +179,21 @@ class SettingsScreen(Screen):
                             if issue_guidance(message)[0] == 'severe'), entry['issues'][0])
             title = ('SEVERE - ' if severe_issue else 'WARNING - ') + entry['name']
             impact = 'Cannot load or start.' if severe_issue else 'Can still run; needs attention.'
-            self.add_health_notice(title, impact + '\n' + message + '\n' + issue_guidance(message)[1], shade)
+            # Keep troubleshooting instructions in the full Library Health view.
+            summary = message.split(';', 1)[0].split('. ', 1)[0]
+            if len(summary) > 160:
+                summary = summary[:157] + '...'
+            extra = len(entry['issues']) - 1
+            detail = summary + '\n' + impact
+            if extra:
+                detail += f' {extra} more issue(s).'
+            self.add_health_notice(title, detail, shade, folder=entry['folder'])
 
-    def add_health_notice(self, title, message, shade):
+    def add_health_notice(self, title, message, shade, folder=None):
         card = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(8), size_hint_y=None)
         card.bind(minimum_height=card.setter('height'))
         background(card, PAPER)
-        card.add_widget(action_button(title, self.open_health, color=shade,
+        card.add_widget(action_button(title, lambda button, target=folder: self.open_health(button, selected_folder=target), color=shade,
                                       size_hint_y=None, height=dp(58)))
         label = Label(text=message, color=INK, font_size=dp(16), halign='left',
                       valign='top', size_hint_y=None)
@@ -182,13 +202,16 @@ class SettingsScreen(Screen):
         card.add_widget(label)
         self.health_preview.add_widget(card)
 
+    def open_leaderboard(self, game=None):
+        LeaderboardSettingsPopup(owner=self, game=game).open()
+
     def open_directory(self, button):
         popup = KioskControlsPopup(owner=self, section='directory')
         popup.bind(on_dismiss=lambda *args: self.refresh())
         popup.open()
 
-    def open_health(self, button):
-        popup = KioskControlsPopup(owner=self, section='health')
+    def open_health(self, button, selected_folder=None):
+        popup = KioskControlsPopup(owner=self, section='health', selected_folder=selected_folder)
         popup.bind(on_dismiss=lambda *args: self.refresh())
         popup.open()
 

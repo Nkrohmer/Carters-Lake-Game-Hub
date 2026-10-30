@@ -1,6 +1,7 @@
 """Welcome screen: Get Started opens Home, Admin opens the Ranger login."""
 
 import os
+from start_animation import open_home_with_animation
 
 from kivy.graphics import Color, RoundedRectangle
 from kivy.metrics import dp
@@ -109,8 +110,7 @@ class WelcomeScreen(Screen):
         self.add_widget(root)
 
     def get_started(self, button):
-        self.manager.transition.direction = "left"
-        self.manager.current = "home"
+        open_home_with_animation(self, button)
 
     def open_admin(self, button):
         self.manager.get_screen("home").open_admin(button)

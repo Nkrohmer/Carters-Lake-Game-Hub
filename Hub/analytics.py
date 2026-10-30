@@ -66,13 +66,14 @@ def save_game_session(
     player_type="",
     age="",
     player_code="",
+    session_id=None,
 ):
     """Append one completed session, including optional visitor attributes."""
     analytics_file = get_analytics_file()
     _migrate_csv_if_needed()
 
     session = {
-        "Session ID": str(uuid.uuid4()),
+        "Session ID": session_id or str(uuid.uuid4()),
         "Game Name": game_name,
         "Player Type": player_type,
         "Age": age,
@@ -131,3 +132,19 @@ def clear_all_sessions():
 def write_sessions(sessions):
     """Rewrite sessions without dropping the visitor fields."""
     _rewrite_sessions(sessions)
+
+
+def category_counts(sessions):
+    """Count recorded categories without guessing ages or changing older records."""
+    counts = {'child': 0, 'adult': 0, 'unknown': 0}
+    for session in sessions:
+        category = str(session.get('Player Type') or '').strip().lower()
+        counts[category if category in ('child', 'adult') else 'unknown'] += 1
+    return counts
+
+
+def player_session_label(session):
+    code = str(session.get('Player Code') or '').strip().upper()
+    category = str(session.get('Player Type') or '').strip().lower()
+    name = code if len(code) == 3 and code.isascii() and code.isalpha() else '---'
+    return name + ' / ' + (category.title() if category in ('child', 'adult') else 'Not recorded')

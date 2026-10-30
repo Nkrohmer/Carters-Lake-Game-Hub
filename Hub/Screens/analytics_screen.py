@@ -24,7 +24,7 @@ from kivy.uix.spinner import Spinner, SpinnerOption
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
-from analytics import load_sessions, delete_session, clear_all_sessions
+from analytics import load_sessions, delete_session, clear_all_sessions, category_counts, player_session_label
 
 
 INK = (0.10, 0.22, 0.26, 1)
@@ -540,6 +540,8 @@ class AnalyticsScreen(Screen):
             self.summary.add_widget(card)
 
         body.add_widget(self.summary)
+        self.category_summary = text_label('', 18, WATER, size_hint_y=None, height=dp(42))
+        body.add_widget(self.category_summary)
 
         filter_panel = self.panel(body, "Explore your data")
         self.filter_grid = GridLayout(
@@ -681,11 +683,12 @@ class AnalyticsScreen(Screen):
         )
 
         for title, width in [
-            ("Date", 0.17),
-            ("Game", 0.33),
-            ("Start", 0.16),
-            ("Duration", 0.17),
-            ("Action", 0.17),
+            ("Date", 0.13),
+            ("Game", 0.25),
+            ("Player / Category", 0.22),
+            ("Start", 0.12),
+            ("Duration", 0.13),
+            ("Action", 0.15),
         ]:
             headings.add_widget(
                 text_label(
@@ -916,18 +919,11 @@ class AnalyticsScreen(Screen):
                 background(row, PAPER, 6)
 
             values = [
-                (self.get_session_date(session), 0.17),
-                (
-                    session.get("Game Name", "Unknown Game"),
-                    0.33,
-                ),
-                (self.get_session_time(session), 0.16),
-                (
-                    self.format_duration(
-                        self.get_duration(session)
-                    ),
-                    0.17,
-                ),
+                (self.get_session_date(session), .13),
+                (session.get('Game Name', 'Unknown Game'), .25),
+                (player_session_label(session), .22),
+                (self.get_session_time(session), .12),
+                (self.format_duration(self.get_duration(session)), .13),
             ]
 
             for value, width in values:
@@ -948,7 +944,7 @@ class AnalyticsScreen(Screen):
                     self.confirm_delete_session(selected_id)
                 ),
                 color=DANGER,
-                size_hint_x=0.17,
+                size_hint_x=0.15,
             )
             button.disabled = not session_id
             row.add_widget(button)
@@ -1159,6 +1155,8 @@ class AnalyticsScreen(Screen):
         self.update_session_list(sessions)
 
     def update_summary_cards(self, sessions):
+        counts = category_counts(sessions)
+        self.category_summary.text = (f"Player categories / Child: {counts['child']} / Adult: {counts['adult']} / Not recorded: {counts['unknown']}")
         total_sessions = len(sessions)
 
         if total_sessions == 0:
@@ -1324,6 +1322,8 @@ class AnalyticsScreen(Screen):
             )
         )
 
+        counts = category_counts(self.filtered_sessions)
+        body.add_widget(paragraph(f"Player categories: {counts['child']} Child / {counts['adult']} Adult / {counts['unknown']} Not recorded", WATER, 18))
         count = data["count"]
         summary = self.panel(body, "At a glance")
         total = self.format_duration(data["seconds"])
