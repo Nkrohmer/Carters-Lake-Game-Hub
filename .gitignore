@@ -13,5 +13,7 @@ __pycache__/
 !/Games/**/*.png
 !/Games/**/*.gif
 
+!/Hub/data/leaderboarads/**/game.json
+
 # Live analytics written by the app at runtime
 /Hub/data/
