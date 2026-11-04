@@ -1,0 +1,7 @@
+# Python packages for the Hub (used by Documentation\setup.bat).
+# Versions inspected in the dev environment, October 2026.
+# A fresh Windows/kiosk install must still be validated.
+kivy[base]==2.3.1
+Pillow==10.4.0
+reportlab==5.0.1
+pypdfium2==5.14.0

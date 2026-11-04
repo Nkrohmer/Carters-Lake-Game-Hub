@@ -213,7 +213,9 @@
     "received_at": "2026-11-04T00:33:51.176256+00:00",
     "score": 2480,
     "completion_time_seconds": 64.5,
-    "sample": true
+    "sample": true,
+    "player_code": "SAM",
+    "sample_name": true
   },
   {
     "session_id": "demo-77e23e6dacc75502a3f629d981c8b0e2",
@@ -221,7 +223,9 @@
     "received_at": "2026-11-03T00:33:51.176256+00:00",
     "score": 2310,
     "completion_time_seconds": 68.21,
-    "sample": true
+    "sample": true,
+    "player_code": "RYN",
+    "sample_name": true
   },
   {
     "session_id": "demo-5d199cb9306b573296ab93ca6e951ce0",
@@ -237,7 +241,9 @@
     "received_at": "2026-11-01T00:33:51.176256+00:00",
     "score": 2050,
     "completion_time_seconds": 75.63,
-    "sample": true
+    "sample": true,
+    "player_code": "SAM",
+    "sample_name": true
   },
   {
     "session_id": "demo-92e34cba37f95d72b92bee05e999bc65",
@@ -245,7 +251,9 @@
     "received_at": "2026-10-31T00:33:51.176256+00:00",
     "score": 1990,
     "completion_time_seconds": 79.34,
-    "sample": true
+    "sample": true,
+    "player_code": "LEO",
+    "sample_name": true
   },
   {
     "session_id": "demo-7e0d0225c40f5c20a850b666e5c40f51",
@@ -269,7 +277,9 @@
     "received_at": "2026-10-28T00:33:51.176256+00:00",
     "score": 1690,
     "completion_time_seconds": 90.47,
-    "sample": true
+    "sample": true,
+    "player_code": "ACE",
+    "sample_name": true
   },
   {
     "session_id": "demo-5c5fa5c8aa095e46b93910d337d9087e",
@@ -277,7 +287,9 @@
     "received_at": "2026-10-27T00:33:51.176256+00:00",
     "score": 1580,
     "completion_time_seconds": 94.18,
-    "sample": true
+    "sample": true,
+    "player_code": "FIN",
+    "sample_name": true
   },
   {
     "session_id": "demo-26ea0e97e68050549415917d63ad987b",
@@ -285,7 +297,9 @@
     "received_at": "2026-10-26T00:33:51.176256+00:00",
     "score": 1490,
     "completion_time_seconds": 97.89,
-    "sample": true
+    "sample": true,
+    "player_code": "KAY",
+    "sample_name": true
   },
   {
     "session_id": "demo-ff2330c62c86574b956339af6f50c4e6",
@@ -301,7 +315,9 @@
     "received_at": "2026-10-24T00:33:51.176256+00:00",
     "score": 1265,
     "completion_time_seconds": 105.31,
-    "sample": true
+    "sample": true,
+    "player_code": "KAY",
+    "sample_name": true
   },
   {
     "session_id": "demo-99fb75cd1af55c82b37490501c2092a3",
@@ -317,7 +333,9 @@
     "received_at": "2026-10-22T00:33:51.176256+00:00",
     "score": 1050,
     "completion_time_seconds": 112.73,
-    "sample": true
+    "sample": true,
+    "player_code": "FIN",
+    "sample_name": true
   },
   {
     "session_id": "demo-3eb5c50beba2528189befbaf87271281",
@@ -333,6 +351,8 @@
     "received_at": "2026-09-05T00:33:51.176256+00:00",
     "score": 810,
     "completion_time_seconds": 120.15,
-    "sample": true
+    "sample": true,
+    "player_code": "SKY",
+    "sample_name": true
   }
 ]

@@ -1,0 +1,26 @@
+CARTERS LAKE GAME HUB - INSTRUCTIONS
+
+WHERE TO PUT THE GAMES
+
+Copy the game folders you received into this folder unless you chose a different install location:
+
+    C:\CartersLakeHub\Games
+
+Put each game folder in as it is. Do not open or change anything
+inside the game folders.
+
+Tip: the "Hub Files" shortcut on the desktop opens the install folder.
+Open the Games folder from there.
+
+STARTING THE HUB
+
+Double-click "Launch Hub" on the desktop. Or the hub will launch automatically upon the kiosk starting up (unless disabled during install)
+
+UPDATE, REPAIR OR REMOVE THE HUB
+
+Run the installer again. It will offer Update (newer version), Repair
+(same version) or Uninstall. Your Games folder, scores and settings are
+kept when you Update or Repair, and the Games folder is never changed
+by Uninstall.
+
+For future developers: see the Documentation folder.
