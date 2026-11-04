@@ -14,7 +14,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.image import Image
 from kivy.uix.label import Label
-from library_health import inspect_library, entry_severity, entry_help, issue_guidance, WARNING_COLOR
+from library_health import inspect_library, entry_severity, entry_help, issue_guidance, issue_summary, developer_report, WARNING_COLOR
 from hub_config import DEFAULT_GAMES_DIR, get_games_directory, set_games_directory, change_password, verify_password_entry
 from Screens.analytics_screen import (
     INK, MUTED, WATER, TEAL, FOREST, PAPER, SURFACE, WHITE, PALE, DANGER, LOGO_PATH,
@@ -28,7 +28,7 @@ def wrapped_label(text, height=65):
 
 class KioskControlsPopup(Popup):
     def __init__(self, owner, section='directory', selected_folder=None, **kwargs):
-        titles = {'directory': 'Directories', 'health': 'Library Health', 'access': 'Ranger Password'}
+        titles = {'directory': 'Directories', 'health': 'Library Hub', 'access': 'Ranger Password'}
         if section not in titles:
             raise ValueError('Unknown Ranger controls section.')
         view_title = titles[section]
@@ -40,16 +40,20 @@ class KioskControlsPopup(Popup):
         self.report = None
         # A targeted preview opens all games so a just-repaired selection is still visible.
         self.issues_only = selected_folder is None
+        self.library_mode = False
+        self.library_games = {}
         self.expanded = {}
-        content = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
+        content = BoxLayout(orientation='vertical', padding=dp(12 if section == 'health' else 16),
+                            spacing=dp(8 if section == 'health' else 12))
         background(content, PAPER)
-        header = BoxLayout(size_hint_y=None, height=dp(72), padding=dp(12), spacing=dp(12))
+        header = BoxLayout(size_hint_y=None, height=dp(52 if section == 'health' else 72),
+                           padding=dp(10), spacing=dp(12))
         background(header, WATER)
         header.add_widget(text_label(view_title, 23, WHITE, bold=True))
         if LOGO_PATH.is_file():
             header.add_widget(Image(source=str(LOGO_PATH), fit_mode='contain', size_hint_x=None, width=dp(75)))
         content.add_widget(header)
-        self.status = wrapped_label('', 48)
+        self.status = wrapped_label('', 28 if section == 'health' else 48)
         content.add_widget(self.status)
         self.active_area = BoxLayout()
         content.add_widget(self.active_area)
@@ -83,16 +87,19 @@ class KioskControlsPopup(Popup):
         health_root = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(12))
         background(health_root, SURFACE)
         self.panels['health'] = health_root
-        metrics = GridLayout(cols=3, spacing=dp(10), size_hint_y=None, height=dp(90))
+        metrics = GridLayout(cols=3, spacing=dp(10), size_hint_y=None, height=dp(64))
         self.folder_value = self.metric(metrics, 'GAME FOLDERS')
         self.home_value = self.metric(metrics, 'ON HOME')
         self.issue_value = self.metric(metrics, 'NEED ATTENTION')
         health_root.add_widget(metrics)
-        controls = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(10))
+        controls = GridLayout(cols=3, size_hint_y=None, height=dp(56), spacing=dp(10))
+        self.health_controls = controls
         self.refresh_button = action_button('Refresh Library', self.refresh_library, color=TEAL)
         controls.add_widget(self.refresh_button)
         self.filter_button = action_button('Show All Games', self.toggle_health_filter, color=WATER)
         controls.add_widget(self.filter_button)
+        self.library_button = action_button('Game Library', self.toggle_library_view, color=FOREST)
+        controls.add_widget(self.library_button)
         health_root.add_widget(controls)
         self.selected_health_folder = selected_folder
         self.health_columns = BoxLayout(spacing=dp(16))
@@ -120,7 +127,7 @@ class KioskControlsPopup(Popup):
         self.health_game_list = game_list
         self.health_detail_panel = detail_panel
         health_root.add_widget(self.health_columns)
-        health_root.add_widget(text_label('Checks cover manifests and file presence, not game execution.', 12, MUTED,
+        health_root.add_widget(text_label('File checks help find missing items. They do not test game play.', 12, MUTED,
                                           size_hint_y=None, height=dp(32)))
 
         access_scroll, access = self.tab_panel('access')
@@ -170,13 +177,15 @@ class KioskControlsPopup(Popup):
         if self.section == 'access':
             self.size = (min(dp(900), Window.width * .92), min(dp(580), Window.height * .86))
         else:
-            self.size = (min(dp(1320), Window.width * .92), Window.height * .90)
+            self.size = (Window.width * .96, Window.height * .94)
         stacked = self.width < dp(780)
         self.health_columns.orientation = 'vertical' if stacked else 'horizontal'
         self.health_game_list.size_hint_x = 1 if stacked else .33
         self.health_detail_panel.size_hint_x = 1 if stacked else .67
         self.health_game_list.size_hint_y = .35 if stacked else 1
         self.health_detail_panel.size_hint_y = .65 if stacked else 1
+        self.health_controls.cols = 1 if self.width < dp(600) else (2 if self.library_mode else 3)
+        self.health_controls.height = dp(178 if self.width < dp(600) else 56)
         narrow = self.width < dp(700)
         self.action_grid.cols = 1 if narrow else 3
         self.action_grid.height = dp(164 if narrow else 48)
@@ -200,7 +209,24 @@ class KioskControlsPopup(Popup):
         self.issues_only = not self.issues_only
         self.render_health()
 
+    def toggle_library_view(self, button):
+        # Switch within this window, preserving the game selected on either side.
+        self.library_mode = not self.library_mode
+        self.library_button.text = 'Library Health' if self.library_mode else 'Game Library'
+        if self.library_mode:
+            self.health_controls.remove_widget(self.filter_button)
+        elif self.filter_button.parent is None:
+            self.health_controls.add_widget(self.filter_button, index=1)
+            if self.report and any(entry['folder'] == self.selected_health_folder and not entry['issues']
+                                   for entry in self.report['entries']):
+                self.issues_only = False
+        self.resize_controls()
+        self.render_health()
+
     def render_health(self):
+        if self.library_mode:
+            self.render_game_library()
+            return
         self.health_rows.clear_widgets()
         self.health_detail_rows.clear_widgets()
         self.filter_button.text = 'Show All Games' if self.issues_only else 'Issues Only'
@@ -208,7 +234,7 @@ class KioskControlsPopup(Popup):
             return
         if self.report['error']:
             self.health_detail_title.text = 'Library unavailable'
-            self.health_detail_rows.add_widget(self.health_text('SEVERE - ' + self.report['error'], DANGER))
+            self.health_detail_rows.add_widget(self.health_text('The games folder could not be checked.', DANGER))
             self.health_detail_rows.add_widget(self.health_text('Open Directories, choose the correct games folder, then Refresh Library.'))
             self.health_detail_rows.add_widget(action_button('Open Directories', self.owner.open_directory,
                                                 color=WATER, size_hint_y=None, height=dp(60)))
@@ -238,13 +264,105 @@ class KioskControlsPopup(Popup):
             button.bind(on_release=lambda b, folder=entry['folder']: self.select_health_game(folder))
             card.add_widget(button)
             count = len(entry['issues'])
-            caption = ('SEVERE' if severity == 'severe' else 'WARNING' if severity == 'warning' else 'HEALTHY')
+            caption = ('NEEDS REPAIR' if severity == 'severe' else 'WARNING' if severity == 'warning' else 'HEALTHY')
             caption += f' / {count} issue(s)'
             if entry['hidden']:
                 caption += ' / Hidden'
             card.add_widget(text_label(caption, 13, shade, bold=True))
             self.health_rows.add_widget(card)
         self.show_health_details(selected)
+
+    def technical_details(self, message):
+        content = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
+        background(content, PAPER)
+        scroll = ScrollView(do_scroll_x=False)
+        scroll.add_widget(self.health_text(message))
+        content.add_widget(scroll)
+        popup = Popup(title='Details for developers', content=content,
+                      size_hint=(.88, .82), background='', background_color=WATER,
+                      title_color=WHITE, separator_color=TEAL)
+        content.add_widget(action_button('Close', lambda b: popup.dismiss(),
+                                        size_hint_y=None, height=dp(56)))
+        popup.open()
+        return popup
+
+    def render_game_library(self):
+        self.health_rows.clear_widgets()
+        self.health_detail_rows.clear_widgets()
+        try:
+            games = load_games(include_hidden=True, require_executable=False)
+            self.library_games = {Path(game['folder']).name: game for game in games}
+        except (OSError, ValueError):
+            self.library_games = {}
+            self.health_detail_title.text = 'Games unavailable'
+            self.health_detail_rows.add_widget(self.health_text('Open Directories and check the games folder.'))
+            return
+        # Keep the Home ordering; include unreadable entries so they can still be repaired.
+        entries = self.report['entries'] if self.report else []
+        entries_by_folder = {entry['folder']: entry for entry in entries}
+        folders = list(self.library_games) + [entry['folder'] for entry in entries
+                                             if entry['folder'] not in self.library_games]
+        if not folders:
+            self.selected_health_folder = None
+            self.health_detail_title.text = 'Game Library'
+            self.health_detail_rows.add_widget(self.health_text('No games found. Check Directories, then refresh.'))
+            return
+        if self.selected_health_folder not in folders:
+            self.selected_health_folder = folders[0]
+        for folder in folders:
+            game = self.library_games.get(folder)
+            title = game['name'] if game else entries_by_folder[folder]['name']
+            active = folder == self.selected_health_folder
+            button = Button(text=title, background_color=WATER if active else PALE,
+                            color=WHITE if active else INK, font_size=dp(18),
+                            size_hint_y=None, height=dp(78))
+            button.bind(on_release=lambda b, target=folder: self.select_health_game(target))
+            self.health_rows.add_widget(button)
+        self.show_library_game(self.library_games.get(self.selected_health_folder))
+
+    def show_library_game(self, game):
+        self.health_detail_title.text = game['name'] if game else 'Game setup needs repair'
+        if game is None:
+            entry = next((entry for entry in self.report['entries']
+                          if entry['folder'] == self.selected_health_folder), None)
+            self.health_detail_rows.add_widget(self.health_text('This game needs a setup repair before it can be edited.'))
+            if entry:
+                self.health_detail_rows.add_widget(action_button('View Issues',
+                    lambda b: self.view_game_issues(), color=TEAL,
+                    size_hint_y=None, height=dp(60)))
+            return
+        thumbnail = game.get('thumbnail_path', '')
+        if thumbnail and Path(thumbnail).is_file():
+            self.health_detail_rows.add_widget(Image(source=thumbnail, fit_mode='contain',
+                                                      size_hint_y=None, height=dp(180)))
+        self.health_detail_rows.add_widget(self.health_text(game.get('description') or 'No description yet.'))
+        visibility = 'Hidden from Home' if game.get('hidden') is True else 'Set to show on Home'
+        self.health_detail_rows.add_widget(self.health_text(visibility, FOREST, bold=True))
+        actions = BoxLayout(spacing=dp(12), size_hint_y=None, height=dp(68))
+        actions.add_widget(action_button('Edit Game', lambda b: self.edit_library_game(game), color=TEAL))
+        actions.add_widget(action_button('Show' if game.get('hidden') is True else 'Hide',
+                                         lambda b: self.toggle_library_game(game), color=FOREST))
+        self.health_detail_rows.add_widget(actions)
+
+    def edit_library_game(self, game):
+        editor = self.owner.edit(game)
+        editor.bind(on_dismiss=lambda *args: self.refresh_library())
+
+    def toggle_library_game(self, game):
+        # Reuse the existing confirmation and atomic save, then rescan this window.
+        from game_management import set_hidden
+        hidden = game.get('hidden') is not True
+        def apply():
+            self.owner.save(lambda: set_hidden(game['folder'], hidden))
+            self.refresh_library()
+        self.owner.confirm(('Hide ' if hidden else 'Show ') + game['name'] + '?', apply)
+
+    def view_game_issues(self):
+        self.issues_only = False
+        if self.library_mode:
+            self.toggle_library_view(None)
+        else:
+            self.render_health()
 
     def select_health_game(self, folder):
         self.selected_health_folder = folder
@@ -271,8 +389,8 @@ class KioskControlsPopup(Popup):
             card.bind(minimum_height=card.setter('height'))
             background(card, SURFACE)
             card.add_widget(self.health_text('ISSUE ' + str(number) + ' / ' + level.upper(), shade, bold=True, size=15))
-            card.add_widget(self.health_text(message, bold=True, size=18))
-            card.add_widget(self.health_text('How to fix: ' + hint))
+            card.add_widget(self.health_text(issue_summary(message), bold=True, size=20))
+            card.add_widget(self.health_text(hint))
             actions = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(62))
             action = self.issue_action(message)
             # Repair buttons use action colors, never the severity warning colors.
@@ -283,6 +401,11 @@ class KioskControlsPopup(Popup):
                     lambda b, item=entry, msg=message: self.default_image(item, msg), color=FOREST))
             card.add_widget(actions)
             self.health_detail_rows.add_widget(card)
+        # Keep detailed file names available without adding another button to every issue.
+        details = developer_report(entry, self.report.get('directory') or str(get_games_directory()))
+        self.health_detail_rows.add_widget(action_button('Details for developers',
+            lambda b, finding=details: self.technical_details(finding), color=WATER,
+            size_hint_y=None, height=dp(48)))
 
     @staticmethod
     def issue_action(message):
@@ -319,15 +442,13 @@ class KioskControlsPopup(Popup):
                 game = self.find_game(entry)
                 if game is None:
                     raise ValueError('This game cannot be edited until its game.json is repaired. Use Open Game Folder.')
-                self.dismiss()
-                self.owner.edit(game)
+                self.edit_library_game(game)
             elif action == 'arrange':
                 self.dismiss()
                 self.owner.arrange_games(None)
             elif action == 'settings':
-                self.dismiss()
-                self.owner.manager.current = 'settings'
-                self.owner.refresh()
+                if not self.library_mode:
+                    self.toggle_library_view(None)
             else:
                 os.startfile(str(self.checked_game_folder(entry)))
                 self.status.text = 'Game folder opened in File Explorer. After repairs, select Refresh Library.'
@@ -378,7 +499,7 @@ class KioskControlsPopup(Popup):
             self.render_health()
             self.owner.refresh()
             self.owner.manager.get_screen('home').create_game_cards()
-            self.status.text = 'Library unavailable. Open Library Health for details.' if self.report['error'] else f'Library refreshed / {count} game folders need attention.'
+            self.status.text = 'Library unavailable. Check Directories.' if self.report['error'] else f'Library refreshed / {count} game folders need attention.'
             self.owner.status.text = self.status.text
         except Exception:
             self.status.text = 'Refresh failed. Check folder permissions and try again.'

@@ -116,14 +116,10 @@ class AdminMenuScreen(Screen):
         self.games_scroll = ScrollView(do_scroll_x=False, size_hint_y=None, height=dp(280))
         self.games_scroll.add_widget(self.games_list)
         settings_panel.add_widget(self.games_scroll)
-        quick_row = BoxLayout(spacing=dp(10), size_hint_y=None, height=dp(48))
-        quick_row.add_widget(action_button('Refresh Games', self.refresh_games, color=TEAL))
-        quick_row.add_widget(action_button('Arrange Games', self.arrange_games))
-        self.quick_status = text_label('Red: cannot load/start. Yellow: needs attention. Find repair tips in Full Settings > Library Health.',
+        self.quick_status = text_label('Red: cannot load/start. Yellow: needs attention. Open Full Settings for help.',
                                        13, MUTED, size_hint_y=None, height=dp(48))
         settings_panel.add_widget(self.quick_status)
         settings_panel.add_widget(Widget())  # Keep the main actions together at the bottom.
-        settings_panel.add_widget(quick_row)
         settings_panel.add_widget(action_button('Open Full Settings  >', self.open_settings,
                                                 size_hint_y=None, height=dp(54)))
         self.options.add_widget(settings_panel)
@@ -163,7 +159,7 @@ class AdminMenuScreen(Screen):
         self.options.cols = 1 if narrow else 2
         # Fill tall screens, while allowing scrolling on smaller displays.
         available = self.scroll.height - dp(186)
-        panel_height = max(dp(570) + self.games_scroll.height, available)
+        panel_height = max(dp(590) + self.games_scroll.height, available)
         self.options.height = panel_height * 2 + dp(20) if narrow else panel_height
         self.header_title.font_size = dp(22 if narrow else 28)
 

@@ -16,8 +16,9 @@ from Screens.analytics_screen import (
 )
 from native_file_dialogs import choose_image_file
 from game_loader import load_games
-from library_health import inspect_library, entry_severity, issue_guidance, WARNING_COLOR
+from library_health import inspect_library, entry_severity, issue_guidance, issue_summary, WARNING_COLOR
 from game_management import update_game, set_hidden, save_order
+from leaderboard import saved_scores
 from Screens.arrange_games import ArrangeGamesPopup
 from Screens.kiosk_controls import KioskControlsPopup
 from Screens.leaderboard_settings import LeaderboardSettingsPopup
@@ -29,6 +30,7 @@ class SettingsScreen(Screen):
         background(self, PAPER, 0)
         root = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(10))
         header = BoxLayout(padding=dp(18), spacing=dp(18), size_hint_y=None, height=dp(120))
+        self.header = header
         background(header, WATER)
         header.add_widget(action_button('< Back', self.go_back, size_hint_x=None, width=dp(100)))
         titles = BoxLayout(orientation='vertical')
@@ -43,6 +45,7 @@ class SettingsScreen(Screen):
         body = BoxLayout(orientation='vertical', spacing=dp(14), size_hint_y=None)
         body.bind(minimum_height=body.setter('height'))
         metrics = GridLayout(cols=3, spacing=dp(12), size_hint_y=None, height=dp(112))
+        self.overview_metrics = metrics
         self.total_value = self.metric(metrics, 'VALID GAME ENTRIES')
         self.shown_value = self.metric(metrics, 'SHOWN ON HOME')
         self.hidden_value = self.metric(metrics, 'HIDDEN GAMES')
@@ -53,46 +56,49 @@ class SettingsScreen(Screen):
         self.tools.add_widget(action_button('Ranger Password', self.open_access, color=WATER))
         self.tools.add_widget(action_button('Refresh Games', self.refresh_games, color=TEAL))
         body.add_widget(self.tools)
-        self.status = text_label('Manage artwork, descriptions, and game visibility below.', 18, MUTED,
+        self.status = text_label('Open the Library Hub to manage games or review issues.', 18, MUTED,
                                   size_hint_y=None, height=dp(52))
         body.add_widget(self.status)
-        # Each half scrolls independently so a long library does not stretch the page.
-        self.library_panels = GridLayout(cols=2, spacing=dp(14), size_hint_y=None)
-        library = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(10))
-        background(library, SURFACE)
-        library.add_widget(text_label('Game Library', 23, bold=True, size_hint_y=None, height=dp(40)))
-        self.rows = BoxLayout(orientation='vertical', spacing=dp(10), size_hint_y=None)
-        self.rows.bind(minimum_height=self.rows.setter('height'))
-        games_scroll = ScrollView(do_scroll_x=False)
-        games_scroll.add_widget(self.rows)
-        library.add_widget(games_scroll)
-        library_column = BoxLayout(orientation='vertical', spacing=dp(14))
-        library_column.add_widget(library)
-        leaderboards = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(8), size_hint_y=None)
-        leaderboards.bind(minimum_height=leaderboards.setter('height'))
+        # Two matching panels keep summaries readable without repeating game controls.
+        self.management_panels = GridLayout(cols=2, spacing=dp(14), size_hint_y=None)
+        leaderboards = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
         background(leaderboards, SURFACE)
-        leaderboards.add_widget(text_label('Leaderboard Settings', 23, WATER, bold=True,
-                                           size_hint_y=None, height=dp(34)))
-        leaderboards.add_widget(text_label('Choose a game to review saved results and manage its leaderboard.',
-                                           15, MUTED, size_hint_y=None, height=dp(44)))
+        leaderboards.add_widget(text_label('Leaderboard Settings', 25, WATER, bold=True,
+                                           size_hint_y=None, height=dp(40)))
+        leaderboards.add_widget(text_label('Saved results at a glance', 17, MUTED,
+                                           size_hint_y=None, height=dp(30)))
+        totals = GridLayout(cols=2, spacing=dp(10), size_hint_y=None, height=dp(104))
+        self.score_total = self.metric(totals, 'SAVED RESULTS')
+        self.score_games = self.metric(totals, 'GAMES WITH RESULTS')
+        leaderboards.add_widget(totals)
+        self.leaderboard_summary = text_label('', 16, MUTED, size_hint_y=None, height=dp(32))
+        leaderboards.add_widget(self.leaderboard_summary)
+        score_scroll = ScrollView(do_scroll_x=False)
+        self.score_preview = BoxLayout(orientation='vertical', spacing=dp(8), size_hint_y=None)
+        self.score_preview.bind(minimum_height=self.score_preview.setter('height'))
+        score_scroll.add_widget(self.score_preview)
+        leaderboards.add_widget(score_scroll)
         leaderboards.add_widget(action_button('Open Leaderboard Settings',
-            lambda button: self.open_leaderboard(), color=WATER, size_hint_y=None, height=dp(56)))
-        library_column.add_widget(leaderboards)
-        self.library_panels.add_widget(library_column)
-        health = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(10))
-        background(health, SURFACE)
-        health.add_widget(text_label('Library Health', 23, bold=True, size_hint_y=None, height=dp(40)))
-        self.health_summary = text_label('', 16, MUTED, size_hint_y=None, height=dp(58))
-        health.add_widget(self.health_summary)
-        self.health_preview = BoxLayout(orientation='vertical', spacing=dp(10), size_hint_y=None)
+            lambda button: self.open_leaderboard(), color=WATER, size_hint_y=None, height=dp(60)))
+        self.management_panels.add_widget(leaderboards)
+
+        self.health_panel = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
+        background(self.health_panel, SURFACE)
+        self.health_panel.add_widget(text_label('Library Health', 25, WATER, bold=True,
+                                                size_hint_y=None, height=dp(40)))
+        self.health_panel.add_widget(text_label('Review issues or manage your games', 17, MUTED,
+                                                size_hint_y=None, height=dp(30)))
+        self.health_summary = text_label('', 17, MUTED, size_hint_y=None, height=dp(40))
+        self.health_panel.add_widget(self.health_summary)
+        self.health_preview = GridLayout(cols=1, spacing=dp(10), size_hint_y=None)
         self.health_preview.bind(minimum_height=self.health_preview.setter('height'))
         health_scroll = ScrollView(do_scroll_x=False)
         health_scroll.add_widget(self.health_preview)
-        health.add_widget(health_scroll)
-        health.add_widget(action_button('Open Full Library Health', self.open_health, color=TEAL,
-                                        size_hint_y=None, height=dp(56)))
-        self.library_panels.add_widget(health)
-        body.add_widget(self.library_panels)
+        self.health_panel.add_widget(health_scroll)
+        self.health_panel.add_widget(action_button('Library Hub / Game Library', self.open_health,
+                                                   color=TEAL, size_hint_y=None, height=dp(60)))
+        self.management_panels.add_widget(self.health_panel)
+        body.add_widget(self.management_panels)
 
         scroll.add_widget(body)
         root.add_widget(scroll)
@@ -101,22 +107,26 @@ class SettingsScreen(Screen):
         self.resize_settings()
 
     def metric(self, parent, title):
-        card = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(8))
+        card = BoxLayout(orientation='vertical', padding=(dp(12), dp(8)), spacing=dp(6))
         background(card, SURFACE)
-        card.add_widget(text_label(title, 15, MUTED))
-        value = text_label('0', 36, FOREST, bold=True)
+        card.add_widget(text_label(title, 13, MUTED, size_hint_y=None, height=dp(24)))
+        # Fixed label heights reserve room for the full number, including its edges.
+        value = text_label('0', 34, FOREST, bold=True, size_hint_y=None, height=dp(48))
         card.add_widget(value)
         parent.add_widget(card)
         return value
 
     def resize_settings(self, *args):
-        stacked = self.width < dp(1200)
-        self.library_panels.cols = 1 if stacked else 2
-        panel_height = max(dp(340), self.height - dp(440))
-        self.library_panels.height = panel_height * 2 + dp(14) if stacked else panel_height
         narrow = self.width < dp(850)
-        self.tools.cols = 1 if narrow else 4
-        self.tools.height = dp(292 if narrow else 64)
+        short = self.height < dp(900)
+        self.header.height = dp(96 if short else 120)
+        self.overview_metrics.height = dp(100 if short else 112)
+        self.status.height = dp(36 if short else 52)
+        self.tools.cols = 2 if narrow else 4
+        self.tools.height = dp(128 if narrow else 56 if short else 64)
+        self.management_panels.cols = 1 if narrow else 2
+        panel_height = max(dp(400), self.height - dp(380 if short else 440))
+        self.management_panels.height = panel_height * 2 + dp(14) if narrow else panel_height
         self.page_title.font_size = dp(28 if narrow else 34)
 
     def on_pre_enter(self, *args):
@@ -127,30 +137,40 @@ class SettingsScreen(Screen):
         self.total_value.text = str(len(self.games))
         self.shown_value.text = str(len(load_games()))
         self.hidden_value.text = str(sum(game.get('hidden') is True for game in self.games))
-        self.rows.clear_widgets()
-        if not self.games:
-            self.rows.add_widget(text_label('No valid games found. Check Directories above or Library Health.',
-                                            16, MUTED, size_hint_y=None, height=dp(90)))
-        for game in self.games:
-            row = BoxLayout(spacing=dp(10), padding=dp(10), size_hint_y=None, height=dp(100))
-            background(row, SURFACE)
-            thumbnail = game.get('thumbnail_path', '')
-            if thumbnail and Path(thumbnail).is_file():
-                row.add_widget(Image(source=thumbnail, fit_mode='contain', size_hint_x=None, width=dp(72)))
-            else:
-                row.add_widget(text_label('No image', 12, MUTED, size_hint_x=None, width=dp(72)))
-            details = BoxLayout(orientation='vertical', spacing=dp(4))
-            details.add_widget(text_label(game['name'], 18, bold=True, shorten=True, shorten_from='right'))
-            state = 'Hidden' if game.get('hidden') is True else ('Shown on Home' if game['installed'] else 'Executable missing')
-            details.add_widget(text_label(state, 13, FOREST if state == 'Shown on Home' else MUTED))
-            details.add_widget(text_label(Path(game['folder']).name, 12, MUTED, shorten=True, shorten_from='right'))
-            row.add_widget(details)
-            actions = BoxLayout(orientation='horizontal', spacing=dp(10), size_hint_x=None, width=dp(230))
-            actions.add_widget(action_button('Edit Game', lambda b, g=game: self.edit(g), color=TEAL))
-            actions.add_widget(action_button('Show' if game.get('hidden') is True else 'Hide', lambda b, g=game: self.toggle(g)))
-            row.add_widget(actions)
-            self.rows.add_widget(row)
+        self.refresh_score_preview()
         self.refresh_health_preview()
+
+    def refresh_score_preview(self):
+        """Show counts by game, without exposing player names or adding more buttons."""
+        self.score_preview.clear_widgets()
+        try:
+            results = saved_scores()
+            counts = {}
+            for result in results:
+                game_id = str(result.get('game_id') or 'Unknown game')
+                counts[game_id] = counts.get(game_id, 0) + 1
+            self.score_total.text = str(len(results))
+            self.score_games.text = str(len(counts))
+            self.leaderboard_summary.text = 'RESULTS BY GAME' if counts else 'No saved results yet'
+            names = {Path(game['folder']).name: game['name'] for game in self.games}
+            for game_id, count in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0].casefold())):
+                row = BoxLayout(padding=dp(12), spacing=dp(12), size_hint_y=None, height=dp(62))
+                background(row, PAPER)
+                row.add_widget(text_label(names.get(game_id, game_id), 18, INK,
+                                           shorten=True, shorten_from='right'))
+                row.add_widget(text_label(str(count), 24, FOREST, bold=True,
+                                           size_hint_x=None, width=dp(80)))
+                self.score_preview.add_widget(row)
+            if not counts:
+                self.score_preview.add_widget(text_label(
+                    'Results from supported games will appear here after visitors finish playing.',
+                    17, MUTED, size_hint_y=None, height=dp(90)))
+        except (OSError, ValueError, TypeError):
+            self.score_total.text = '-'
+            self.score_games.text = '-'
+            self.leaderboard_summary.text = 'Results unavailable'
+            self.score_preview.add_widget(text_label('Open Leaderboard Settings for more information.',
+                17, MUTED, size_hint_y=None, height=dp(90)))
 
     def refresh_health_preview(self):
         self.health_preview.clear_widgets()
@@ -165,24 +185,22 @@ class SettingsScreen(Screen):
         issues = [entry for entry in report['entries'] if entry['issues']]
         severe = sum(entry_severity(entry) == 'severe' for entry in issues)
         warnings = len(issues) - severe
-        self.health_summary.text = f'{severe} severe / {warnings} with warnings / {len(report["entries"])} folders checked'
+        self.health_summary.text = f'Needs repair: {severe} / Warnings: {warnings} / Checked: {len(report["entries"])}'
         if not issues:
             self.add_health_notice('No issues found' if report['entries'] else 'No games found',
                                    'File checks passed. This does not test game play.' if report['entries'] else
                                    'No game folders were detected.', FOREST)
         # Show blocked games first, while preserving the scanner order within each group.
         issues.sort(key=lambda entry: entry_severity(entry) != 'severe')
-        for entry in issues:
+        for entry in issues[:4]:
             severe_issue = entry_severity(entry) == 'severe'
             shade = DANGER if severe_issue else WARNING_COLOR
             message = next((message for message in entry['issues']
                             if issue_guidance(message)[0] == 'severe'), entry['issues'][0])
-            title = ('SEVERE - ' if severe_issue else 'WARNING - ') + entry['name']
+            title = ('NEEDS REPAIR - ' if severe_issue else 'WARNING - ') + entry['name']
             impact = 'Cannot load or start.' if severe_issue else 'Can still run; needs attention.'
             # Keep troubleshooting instructions in the full Library Health view.
-            summary = message.split(';', 1)[0].split('. ', 1)[0]
-            if len(summary) > 160:
-                summary = summary[:157] + '...'
+            summary = issue_summary(message)
             extra = len(entry['issues']) - 1
             detail = summary + '\n' + impact
             if extra:
@@ -416,6 +434,7 @@ class SettingsScreen(Screen):
         content.add_widget(buttons)
         refresh_preview()
         popup.open()
+        return popup
 
     def choose_image(self, selected, key, label, folder, on_change=None, feedback=None):
         try:
