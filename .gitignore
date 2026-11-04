@@ -14,4 +14,4 @@ __pycache__/
 !/Games/**/*.gif
 
 # Live analytics written by the app at runtime
-#/Hub/data/
+/Hub/data/
