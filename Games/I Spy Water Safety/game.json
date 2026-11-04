@@ -3,7 +3,7 @@
     "description": "An educational water safety game about spotting hazards.",
     "executable": "Capstone1.0.exe",
     "thumbnail": "Thumbnail.jpg",
-    "order": 1,
+    "order": 2,
     "hidden": false,
     "needsExitOverlay": true
 }
