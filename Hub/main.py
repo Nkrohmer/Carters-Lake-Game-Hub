@@ -1,5 +1,5 @@
 # ============================================================
-# CARTERS LAKE GAME HUB
+# CARTERS LAKE GAME HUB ---
 # Starts the Kivy application and manages the main screens.
 # ============================================================
 
