@@ -46,6 +46,7 @@ Name: "nosleep"; Description: "Kiosk: never sleep or turn off the display"
 ; Users can write everything under {app}: data, reports, passwords, Games.
 Name: "{app}"; Permissions: users-modify
 ; Games is never touched by Repair or Uninstall (not in [Files] or [UninstallDelete]).
+Name: "{app}\Documentation"
 Name: "{app}\Games"; Permissions: users-modify; Flags: uninsneveruninstall
 Name: "{app}\_internal\data"; Permissions: users-modify
 Name: "{app}\_internal\data\leaderboards"; Permissions: users-modify
@@ -57,8 +58,8 @@ Source: "dist\Hub\*"; DestDir: "{app}"; Excludes: "admin_panel_password.txt"; Fl
 Source: "dist\Hub\_internal\admin_panel_password.txt"; DestDir: "{app}\_internal"; Flags: onlyifdoesntexist
 Source: "kiosk_power.ps1"; DestDir: "{app}\_internal"; Flags: ignoreversion
 ; Developer docs: the plain-text guides plus the example files only.
-Source: "..\Documentation\*.txt"; DestDir: "{app}\Documentation"; Flags: ignoreversion
-Source: "..\Documentation\Examples\*"; DestDir: "{app}\Documentation\Examples"; Flags: ignoreversion
+Source: "..\Documentation\*.txt"; DestDir: "{app}\Documentation"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\Documentation\Examples\*"; DestDir: "{app}\Documentation\Examples"; Flags: ignoreversion skipifsourcedoesntexist recursesubdirs
 Source: "INSTRUCTIONS.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; Extra copy for the wizard's instructions page (not installed).
 Source: "INSTRUCTIONS.txt"; DestDir: "{tmp}"; Flags: dontcopy
