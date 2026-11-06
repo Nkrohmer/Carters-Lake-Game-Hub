@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import uuid
 
+from analytics import category_counts
+
 
 def summarize_sessions(sessions):
     games = {}
@@ -117,13 +119,20 @@ def build_report_pdf(sessions, filters, logo_path=None, sample=False):
         pdf.roundRect(x, 535, 172, 68, 8, fill=1, stroke=0)
         text(title, x + 12, 581, 8, muted, True)
         text(value, x + 12, 552, 23, green, True, max_width=148)
-    text('Game usage', 36, 510, 15, ink, True)
-    text('Share of recorded sessions', 36, 493, 9, muted)
+    counts = category_counts(sessions)
+    pdf.setFillColor(pale)
+    pdf.roundRect(36, 506, 540, 22, 5, fill=1, stroke=0)
+    text('Player categories', 48, 514, 10, ink, True)
+    text(f'Child: {counts["child"]:,}', 208, 514, 10)
+    text(f'Adult: {counts["adult"]:,}', 326, 514, 10)
+    text(f'Not recorded: {counts["unknown"]:,}', 444, 514, 10)
+    text('Game usage', 36, 485, 15, ink, True)
+    text('Share of recorded sessions', 36, 469, 9, muted)
     chart_games = [(name, item['sessions']) for name, item in stats['games'][:5]]
     remainder = stats['games'][5:]
     if remainder:
         chart_games.append(('Other (' + str(len(remainder)) + ' games)', sum(item['sessions'] for name, item in remainder)))
-    cx, cy, radius = 113, 410, 65
+    cx, cy, radius = 113, 395, 62
     start = 90
     for index, (name, count) in enumerate(chart_games):
         extent = 360 * count / stats['sessions']
@@ -131,9 +140,9 @@ def build_report_pdf(sessions, filters, logo_path=None, sample=False):
         pdf.wedge(cx-radius, cy-radius, cx+radius, cy+radius, start, extent, fill=1, stroke=0)
         start += extent
         pdf.setFillColor(colors[index])
-        pdf.roundRect(220, 463-index*23, 9, 9, 2, fill=1, stroke=0)
-        text(name, 238, 463-index*23, 10, max_width=235)
-        text(f'{count} / {count / stats["sessions"]:.0%}', 575, 463-index*23, 10, align='right')
+        pdf.roundRect(220, 445-index*21, 9, 9, 2, fill=1, stroke=0)
+        text(name, 238, 445-index*21, 10, max_width=235)
+        text(f'{count} / {count / stats["sessions"]:.0%}', 575, 445-index*21, 10, align='right')
     pdf.setFillColor(HexColor('#FFFFFF'))
     pdf.circle(cx, cy, 41, fill=1, stroke=0)
     text(str(len(stats['games'])), cx, cy+2, 24, green, True, align='center')

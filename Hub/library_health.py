@@ -299,7 +299,7 @@ def issue_guidance(message):
             return 'warning', 'Play one round in a supported game. If no result appears, ask the student team to check score sharing.'
         return 'warning', 'The game can still be played. Ask the student team to connect or repair its leaderboard.'
     if 'executable' in text:
-        return 'severe', 'This game cannot start. Ask the student team for the complete game folder, then refresh the library.'
+        return 'severe', 'Ask the student team for the complete game folder, then choose Refresh Games in Ranger Settings.'
     if any(word in text for word in ('outside', 'safely', 'launcher skips', 'game.json', 'name field')):
         return 'severe', 'This game cannot be loaded. Open its folder and ask the student team to repair the game setup.'
     if 'thumbnail' in text or 'details image' in text:
@@ -425,5 +425,5 @@ def developer_report(entry, directory):
         severity = issue_guidance(message)[0].upper()
         lines.extend([f'ISSUE {number} / {severity}', 'Original finding: ' + message,
                       developer_guidance(message)])
-    lines.append('After repairs: Refresh Library, then check Home and test the affected feature.')
+    lines.append('After repairs, choose Refresh Games in Ranger Settings. Then check Home and test the affected feature.')
     return '\n\n'.join(lines)

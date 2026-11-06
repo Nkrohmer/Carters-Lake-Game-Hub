@@ -38,6 +38,9 @@ WHITE = (0.94, 0.96, 0.95, 1)
 PALE = (0.68, 0.78, 0.74, 1)
 DANGER = (0.60, 0.22, 0.19, 1)
 
+RANGER_BUTTON_HEIGHT = 56
+GAME_HEALTH_BUTTON_HEIGHT = 72
+
 LOGO_PATH = (
     Path(__file__).resolve().parent.parent
     / "assets"
@@ -279,7 +282,7 @@ class RoundedActionButton(Button):
     def __init__(self, **kwargs):
         kwargs.setdefault("background_color", FOREST)
         kwargs.setdefault("color", WHITE)
-        kwargs.setdefault("font_size", dp(15))
+        kwargs.setdefault("font_size", dp(16))
         kwargs.setdefault("halign", "center")
         kwargs.setdefault("valign", "middle")
 
@@ -345,7 +348,6 @@ class RoundedActionButton(Button):
 def action_button(text, callback, color=FOREST, **kwargs):
     button = RoundedActionButton(
         text=text,
-        font_size=dp(15),
         color=WHITE,
         background_normal="",
         background_down="",
@@ -367,8 +369,8 @@ class FilterOption(SpinnerOption, RoundedActionButton):
         kwargs.setdefault("background_color", WATER)
         super().__init__(**kwargs)
         self.color = WHITE
-        self.height = dp(48)
-        self.font_size = dp(15)
+        self.height = dp(RANGER_BUTTON_HEIGHT)
+        self.font_size = dp(16)
 
 
 class UsageBar(Widget):
@@ -407,15 +409,15 @@ class AnalyticsScreen(Screen):
 
         root = BoxLayout(
             orientation="vertical",
-            padding=dp(20),
-            spacing=dp(16),
+            padding=dp(12),
+            spacing=dp(10),
         )
 
         header = BoxLayout(
-            padding=dp(16),
+            padding=dp(12),
             spacing=dp(14),
             size_hint_y=None,
-            height=dp(100),
+            height=dp(80),
         )
         background(header, WATER)
 
@@ -469,19 +471,16 @@ class AnalyticsScreen(Screen):
         header.add_widget(logo)
         root.add_widget(header)
 
-        scroll = ScrollView(do_scroll_x=False)
+        # Keep the page fixed; only the two data lists below scroll.
         body = BoxLayout(
             orientation="vertical",
-            spacing=dp(16),
-            size_hint_y=None,
+            spacing=dp(8),
         )
-        body.bind(minimum_height=body.setter("height"))
-        scroll.add_widget(body)
-        root.add_widget(scroll)
+        root.add_widget(body)
 
         overview = BoxLayout(
             size_hint_y=None,
-            height=dp(48),
+            height=dp(RANGER_BUTTON_HEIGHT),
             spacing=dp(12),
         )
         overview.add_widget(
@@ -519,7 +518,7 @@ class AnalyticsScreen(Screen):
             cols=3,
             spacing=dp(12),
             size_hint_y=None,
-            height=dp(120),
+            height=dp(90),
         )
 
         self.total_sessions_label = self.create_summary_card(
@@ -540,7 +539,7 @@ class AnalyticsScreen(Screen):
             self.summary.add_widget(card)
 
         body.add_widget(self.summary)
-        self.category_summary = text_label('', 18, WATER, size_hint_y=None, height=dp(42))
+        self.category_summary = text_label('', 18, WATER, size_hint_y=None, height=dp(26))
         body.add_widget(self.category_summary)
 
         filter_panel = self.panel(body, "Explore your data")
@@ -548,7 +547,7 @@ class AnalyticsScreen(Screen):
             cols=4,
             spacing=dp(10),
             size_hint_y=None,
-            height=dp(76),
+            height=dp(RANGER_BUTTON_HEIGHT + 24),
         )
 
         definitions = [
@@ -588,7 +587,7 @@ class AnalyticsScreen(Screen):
                     13,
                     MUTED,
                     size_hint_y=None,
-                    height=dp(22),
+                    height=dp(18),
                 )
             )
 
@@ -599,7 +598,7 @@ class AnalyticsScreen(Screen):
                 background_normal="",
                 background_color=WATER,
                 color=WHITE,
-                font_size=dp(14),
+                font_size=dp(16),
             )
             spinner.bind(text=self.apply_filters)
             filters.append(spinner)
@@ -614,30 +613,17 @@ class AnalyticsScreen(Screen):
         ) = filters
 
         filter_panel.add_widget(self.filter_grid)
-        filter_panel.add_widget(
-            action_button(
-                "Clear Filters",
-                self.clear_filters,
-                color=TEAL,
-                size_hint_y=None,
-                height=dp(44),
-            )
-        )
-
-        self.result_label = text_label(
-            "",
-            13,
-            MUTED,
-            size_hint_y=None,
-            height=dp(36),
-        )
-        filter_panel.add_widget(self.result_label)
+        filter_footer = BoxLayout(spacing=dp(12), size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT))
+        filter_footer.add_widget(action_button('Clear Filters', self.clear_filters, color=TEAL,
+                                               size_hint_x=None, width=dp(160)))
+        self.result_label = text_label('', 13, MUTED)
+        filter_footer.add_widget(self.result_label)
+        filter_panel.add_widget(filter_footer)
 
         # Equal-height panels scroll independently.
         self.data_panels = GridLayout(
             cols=2,
             spacing=dp(14),
-            size_hint_y=None,
         )
         body.add_widget(self.data_panels)
 
@@ -652,7 +638,7 @@ class AnalyticsScreen(Screen):
                 13,
                 MUTED,
                 size_hint_y=None,
-                height=dp(32),
+                height=dp(22),
             )
         )
 
@@ -672,14 +658,14 @@ class AnalyticsScreen(Screen):
                 13,
                 MUTED,
                 size_hint_y=None,
-                height=dp(28),
+                height=dp(22),
             )
         )
 
         headings = BoxLayout(
             spacing=dp(8),
             size_hint_y=None,
-            height=dp(38),
+            height=dp(32),
         )
 
         for title, width in [
@@ -709,7 +695,7 @@ class AnalyticsScreen(Screen):
 
         footer = BoxLayout(
             size_hint_y=None,
-            height=dp(48),
+            height=dp(RANGER_BUTTON_HEIGHT),
             spacing=dp(12),
         )
         footer.add_widget(
@@ -732,7 +718,7 @@ class AnalyticsScreen(Screen):
         body.add_widget(footer)
         self.add_widget(root)
 
-        self.bind(width=self.resize_layout)
+        self.bind(width=self.resize_layout, height=self.resize_layout)
         self.resize_layout()
 
     def auto_column(self):
@@ -753,7 +739,7 @@ class AnalyticsScreen(Screen):
         else:
             panel = self.auto_column()
 
-        panel.padding = dp(18)
+        panel.padding = dp(12)
         background(panel, SURFACE)
         panel.add_widget(
             text_label(
@@ -761,35 +747,25 @@ class AnalyticsScreen(Screen):
                 20,
                 bold=True,
                 size_hint_y=None,
-                height=dp(34),
+                height=dp(28),
             )
         )
         parent.add_widget(panel)
         return panel
 
     def resize_layout(self, *args):
-        narrow = self.width < dp(1100)
-        self.data_panels.cols = 1 if narrow else 2
-
-        panel_height = max(
-            dp(420),
-            min(dp(620), self.width * 0.38),
-        )
-        self.data_panels.height = (
-            panel_height * 2 + dp(14)
-            if narrow
-            else panel_height
-        )
-
-        self.summary.cols = 1 if narrow else 3
-        self.summary.height = dp(330 if narrow else 120)
-        self.filter_grid.cols = 2 if narrow else 4
-        self.filter_grid.height = dp(162 if narrow else 76)
+        # Lists use remaining height. Never grow an entire page to fit its records.
+        portrait = self.width < dp(850) and self.height >= dp(1100)
+        self.data_panels.cols = 1 if portrait else 2
+        self.summary.cols = 3
+        self.summary.height = dp(84 if self.height < dp(900) else 90)
+        self.filter_grid.cols = 4
+        self.filter_grid.height = dp(RANGER_BUTTON_HEIGHT + 24)
 
     def create_summary_card(self, heading, value):
         card = BoxLayout(
             orientation="vertical",
-            padding=dp(18),
+            padding=dp(12),
             spacing=dp(5),
         )
         background(card, SURFACE)
@@ -799,7 +775,7 @@ class AnalyticsScreen(Screen):
                 12,
                 MUTED,
                 size_hint_y=None,
-                height=dp(24),
+                height=dp(20),
             )
         )
 
@@ -982,7 +958,7 @@ class AnalyticsScreen(Screen):
 
         buttons = BoxLayout(
             size_hint_y=None,
-            height=dp(50),
+            height=dp(RANGER_BUTTON_HEIGHT),
             spacing=dp(12),
         )
         popup = Popup(
@@ -1555,7 +1531,7 @@ class AnalyticsScreen(Screen):
             ),
             multiline=False,
             size_hint_y=None,
-            height=dp(44),
+            height=dp(RANGER_BUTTON_HEIGHT),
         )
         content.add_widget(folder)
 
@@ -1569,7 +1545,7 @@ class AnalyticsScreen(Screen):
 
         buttons = BoxLayout(
             size_hint_y=None,
-            height=dp(50),
+            height=dp(RANGER_BUTTON_HEIGHT),
             spacing=dp(10),
         )
 
@@ -1697,7 +1673,7 @@ class AnalyticsScreen(Screen):
                             "OK",
                             lambda b: error_popup.dismiss(),
                             size_hint_y=None,
-                            height=dp(48),
+                            height=dp(RANGER_BUTTON_HEIGHT),
                         )
                     )
                     error_popup.open()
@@ -1813,7 +1789,7 @@ class AnalyticsScreen(Screen):
                         "Done",
                         lambda button: notice.dismiss(),
                         size_hint_y=None,
-                        height=dp(50),
+                        height=dp(RANGER_BUTTON_HEIGHT),
                     )
                 )
                 notice.open()

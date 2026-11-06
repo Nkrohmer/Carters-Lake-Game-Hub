@@ -12,7 +12,7 @@ FIELDNAMES = [
     "Session ID",
     "Game Name",
     "Player Type",
-    "Age",
+    "Age",  # Legacy column retained so rewriting the CSV preserves old records.
     "Player Code",
     "Start Time",
     "End Time",
@@ -64,7 +64,6 @@ def save_game_session(
     end_time,
     duration,
     player_type="",
-    age="",
     player_code="",
     session_id=None,
 ):
@@ -76,7 +75,6 @@ def save_game_session(
         "Session ID": session_id or str(uuid.uuid4()),
         "Game Name": game_name,
         "Player Type": player_type,
-        "Age": age,
         "Player Code": player_code,
         "Start Time": start_time,
         "End Time": end_time,

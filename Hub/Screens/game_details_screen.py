@@ -496,16 +496,12 @@ class GameDetailsScreen(Screen):
             height=48,
         ))
 
-        content.add_widget(Label(
-            text="Player category",
-            size_hint_y=None,
-            height=28,
-        ))
+        content.add_widget(Label(text="Player category", size_hint_y=None, height=dp(26)))
         player_type = Spinner(
-            text="Child",
+            text="Choose Child or Adult",
             values=("Child", "Adult"),
             size_hint_y=None,
-            height=48,
+            height=dp(56),
         )
         content.add_widget(player_type)
 
@@ -566,11 +562,9 @@ class GameDetailsScreen(Screen):
             if category not in ('child', 'adult'):
                 status.text = 'Please choose Child or Adult.'
                 return
-
             popup.dismiss()
             self.launch_game_with_player_info(
                 player_type=category,
-                age="",
                 player_code=code,
             )
 
@@ -581,7 +575,7 @@ class GameDetailsScreen(Screen):
         content.add_widget(actions)
         popup.open()
 
-    def launch_game_with_player_info(self, player_type, age, player_code):
+    def launch_game_with_player_info(self, player_type, player_code):
         """Launch the selected game after the visitor form is valid."""
 
         game_name = self.current_game.get("name", "Unknown Game")
@@ -643,7 +637,6 @@ class GameDetailsScreen(Screen):
                 game_name,
                 start_time,
                 player_type,
-                age,
                 player_code,
                 result_context,
                 play_session_id,
@@ -748,7 +741,6 @@ class GameDetailsScreen(Screen):
         game_name,
         start_time,
         player_type,
-        age,
         player_code,
         result_context=None,
         play_session_id=None,
@@ -760,12 +752,6 @@ class GameDetailsScreen(Screen):
 
         duration_seconds = int(
             (end_time - start_time).total_seconds()
-        )
-
-        # Kivy interface changes must run on its main thread.
-        Clock.schedule_once(
-            self.return_to_hub,
-            0,
         )
 
         print("Game closed:", game_name)
@@ -786,7 +772,6 @@ class GameDetailsScreen(Screen):
                 ),
                 duration_seconds,
                 player_type=player_type,
-                age=age,
                 player_code=player_code,
                 session_id=play_session_id,
             )
@@ -796,6 +781,9 @@ class GameDetailsScreen(Screen):
                 "Could not save game session:",
                 error,
             )
+
+        # Return only after saving the session so Analytics can read it immediately.
+        Clock.schedule_once(self.return_to_hub, 0)
 
         # Result collection is separate from visitor analytics and cannot block launch.
         collect_result(result_context)

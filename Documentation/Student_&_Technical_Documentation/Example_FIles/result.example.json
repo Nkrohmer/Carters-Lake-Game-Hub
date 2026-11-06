@@ -1,8 +1,0 @@
-{
-  "version": 1,
-  "session_id": "VALUE_FROM_GAME_HUB_SESSION_ID",
-  "game_id": "VALUE_FROM_GAME_HUB_GAME_ID",
-  "completed": true,
-  "score": 1250,
-  "completion_time_seconds": 72.4
-}
