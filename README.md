@@ -1,26 +1,28 @@
 # Carters Lake Game Hub
 
-Carters Lake Game Hub is a Python/Kivy launcher being developed for an offline touchscreen kiosk. Visitors can browse installed games, view game information, and launch a game. Rangers/Admins can review anonymous usage information through a separate administrative menu.
+Carters Lake Game Hub is a Python/Kivy application being developed for an offline Windows touchscreen kiosk. Visitors can browse the available games, view game information, enter basic visitor information, and launch games. Rangers can access a separate administrative area to review visitor engagement, manage the game library, check game health, and manage leaderboard settings and results.
 
-Current documentation update: October 6, 2026.
+**Current documentation update: November 6, 2026.**
 
 ## 1. Project Overview
 
-The current Hub includes a two-column scrolling Game Library, a reusable Game Details page, external game launching and monitoring, automatic return to the library, and local CSV analytics.
+The current Hub includes a Welcome screen, a dynamic Game Library, reusable Game Details pages, external game launching and monitoring, visitor information collection, session tracking, and local analytics storage.
 
-The Ranger/Admin area contains a menu, an analytics dashboard, and a placeholder Settings page. Authentication and working game-management controls are still planned.
+The Ranger Control Center provides access to the Visitor Engagement dashboard, Game Hub Settings, Library Health, game management, and leaderboard settings. Rangers can also generate PDF analytics reports and manage recorded sessions.
 
 ### Running the Current Development Copy
 
-The project uses Python, Kivy, and a virtual environment named `.venv` in the repository root. To set up a fresh clone, run `Documentation\setup.bat` once, then start the Hub with `Documentation\run.bat`. See `Documentation/SETUP.md` for the manual steps.
+The project uses Python, Kivy, and a virtual environment named `.venv` in the repository root. To set up a fresh clone on Windows, run `Documentation\setup.bat` once. After setup finishes, start the Hub using `Documentation\run.bat`.
 
-To run it by hand, open a terminal in the repository root and run:
+See `Documentation/requirements.txt` for the required Python packages.
+
+To run the application manually, open a terminal in the repository root and run:
 
 ```powershell
 .\.venv\Scripts\python.exe Hub\main.py
 ```
 
-The current game-launching workflow uses Windows executables. Game builds are not stored in git. Only each game's `game.json` and images are, so the executables and supporting files must be installed locally in `Games/` (see `Documentation/SETUP.md`).
+The current game-launching workflow is designed for Windows game executables. Game builds are generally not stored in Git because they can be large. The game folders may contain tracked manifests and images, while the executable and supporting build files must be installed locally in the configured Games directory.
 
 ## 2. Project Folder Structure
 
@@ -29,174 +31,319 @@ Carters-Lake-Game-Hub/
 ├── Hub/
 │   ├── main.py
 │   ├── game_loader.py
+│   ├── game_management.py
+│   ├── hub_config.py
+│   ├── library_health.py
 │   ├── analytics.py
+│   ├── analytics_report.py
+│   ├── leaderboard.py
+│   ├── native_file_dialogs.py
+│   ├── start_animation.py
+│   ├── game_details_effects.py
+│   ├── tap_feedback.py
+│   ├── exit_overlay.py
+│   ├── assets/
+│   ├── Default Images/
 │   ├── Screens/
+│   │   ├── welcome_screen.py
 │   │   ├── home_screen.py
 │   │   ├── game_details_screen.py
 │   │   ├── admin_menu_screen.py
 │   │   ├── analytics_screen.py
-│   │   └── settings_screen.py
-│   └── data/                  (created at runtime, not in git)
-│       └── analytics.csv
+│   │   ├── settings_screen.py
+│   │   ├── kiosk_controls.py
+│   │   ├── arrange_games.py
+│   │   └── leaderboard_settings.py
+│   ├── data/                  (local runtime data)
+│   │   ├── analytics.csv
+│   │   └── leaderboards/
+│   └── reports/               (generated PDF reports)
 ├── Games/
-│   └── each game's folder: complete build, game.json, and images
+│   └── each game's folder/
+│       ├── game.json
+│       ├── leaderboard.json   (optional)
+│       ├── game executable and supporting files
+│       └── images
 ├── Documentation/
 │   ├── SETUP.md
-│   ├── TECHNICAL_DOCUMENTATION.md
-│   ├── analytics.csv          (sample file)
+│   ├── VERIFICATION.md
 │   ├── requirements.txt
+│   ├── analytics.csv          (sample format)
 │   ├── setup.bat
 │   └── run.bat
-└── .venv/                     (created by setup.bat, not in git)
+├── Packaging/
+│   ├── INSTRUCTIONS.txt
+│   ├── build_installer.bat
+│   ├── build_installer.ps1
+│   ├── installer.iss
+│   └── other packaging files
+└── .venv/                     (created during setup; not in git)
 ```
 
-Only each game's `game.json` and images are stored in git. The executables and supporting files in `Games/` are ignored because they are large. The live `Hub/data/analytics.csv` is also ignored, and `Documentation/analytics.csv` is a sample showing the format.
+The `Hub/` folder contains the main application and its screens, supporting modules, images, and local runtime information.
+
+The `Games/` folder contains the game folders that the Hub scans for valid `game.json` manifests. Large game builds and supporting files are generally excluded from Git.
+
+The `Hub/data/` folder stores locally generated analytics, Ranger lockout information, settings, and leaderboard results. The `Hub/reports/` folder is used for generated PDF reports. These are runtime files and should not be treated as source code or shared production data.
+
+The `Documentation/` folder contains setup information, dependency requirements, and technical verification notes. `VERIFICATION.md` provides additional implementation details for developers.
 
 ## 3. main.py
 
 ### Purpose
 
-Starts `CartersLakeApp` and creates the Kivy `ScreenManager`.
+Starts `CartersLakeApp`, configures the Windows application window, installs touchscreen tap feedback, and creates the Kivy `ScreenManager`.
 
 ### Screen Management
 
 | Name | Class | Purpose |
 | --- | --- | --- |
-| `home` | `HomeScreen` | Game Library |
-| `details` | `GameDetailsScreen` | Selected game information and launch |
-| `admin` | `AdminMenuScreen` | Ranger/Admin menu |
-| `analytics` | `AnalyticsScreen` | Usage dashboard and session controls |
-| `settings` | `SettingsScreen` | Future management controls |
+| `welcome` | `WelcomeScreen` | Initial Welcome and Get Started screen |
+| `home` | `HomeScreen` | Visitor Game Library and Ranger login access |
+| `details` | `GameDetailsScreen` | Selected game information, visitor form, and launch |
+| `admin` | `AdminMenuScreen` | Ranger Control Center |
+| `analytics` | `AnalyticsScreen` | Visitor Engagement dashboard and reporting |
+| `settings` | `SettingsScreen` | Game Library, Library Health, and leaderboard settings |
 
 ### How It Works
 
-All five screens are registered at startup. The starting screen is `home`.
+All six screens are registered when the application starts. The starting screen is `welcome`.
 
 ```text
-home → details → external game → game closes → home
-home → admin → analytics → Back → admin
-             → settings  → Back → admin
-admin → Back to Game Library → home
+welcome → home → details → visitor form → external game → home
+
+home → Ranger login → admin
+                       ├── analytics → Back → admin
+                       └── settings  → Back → admin
+
+admin → Close Launcher
 ```
+
+The Welcome screen is the first page visitors see. Selecting Get Started opens the Game Library. Ranger access is handled separately through the Home screen's administrative login.
+
+When changing screen classes or filenames, update the imports and screen registration in `main.py` as well.
 
 ## 4. game_loader.py
 
 ### Purpose and Automatic Game Detection
 
-`load_games()` scans folders directly inside `Games/` (in the repository root, next to `Hub/`) and reads each game's `game.json`. Valid games are returned to the Home screen.
+`load_games()` scans the folders directly inside the currently configured Games directory and reads each folder's `game.json` file.
+
+The default Games directory is the project's `Games/` folder. Rangers can select a different Games directory through the application settings.
 
 ### game.json Files and Validation
 
-`name`, `executable`, and `thumbnail` are required and must not be empty. `description` and `details_image` are optional.
+A valid game manifest must contain a nonempty `name` and a valid relative `executable` path. The `description` field is optional, but when included it must contain text.
 
-Folders without manifests, broken JSON, missing required fields, and missing executables are skipped with terminal messages. Other valid games continue loading. A missing thumbnail image uses the Home screen's `No Thumbnail` fallback.
+The loader also reads the thumbnail and optional details image. If a details image is not provided, the thumbnail can be used as the fallback.
+
+Folders with invalid manifests, unsafe file paths, or missing required information are not loaded as normal visitor games. A missing executable prevents the game from appearing in the normal Game Library, but Ranger tools can still display the entry so it can be checked or repaired.
 
 ### How It Works
 
-The loader adds the game folder and image paths to the returned information. If no separate Details image is specified, it uses the thumbnail path. Restart the Hub after adding a game to rebuild the cards.
+The loader adds information such as the game folder, installation status, and resolved image paths while loading each game. These generated paths are used by the application and should not be saved back into `game.json`.
+
+Game folders must stay directly inside the selected Games directory. The loader does not recursively search every folder for executables.
+
+The `hidden` setting controls whether a game appears in the visitor Game Library. The `order` setting controls its position when a valid nonnegative number is provided. Games without a valid order use folder-name sorting as a fallback.
+
+After adding or changing a game, use the available Refresh Games control or reload the application to update the visitor library.
 
 ## 5. home_screen.py
 
 ### Purpose, Game Library, and Dynamic Game Cards
 
-Creates the visitor Game Library. Each valid game receives a thumbnail or fallback label and a named button. Cards use two columns and vertical scrolling.
+Creates the visitor Game Library. Valid games are displayed using their names and available thumbnail images. The library uses a scrolling card layout so additional games can be added without creating a separate screen for every game.
+
+The screen also provides access to the Ranger login.
 
 ### Ranger/Admin Access
 
-`Ranger / Admin` opens the Admin Menu. This development version does not require a password.
+Rangers can open the administrative login from the Home screen. The login checks the locally stored Ranger password before opening the Ranger Control Center.
+
+Failed login attempts are tracked locally. Repeated incorrect attempts can temporarily lock access.
 
 ### How It Works
 
-Selecting a game passes its information to `details_screen.show_game(game_info)` and opens `details`. The same Details page is reused for every game.
+Selecting a game passes its loaded information to the reusable Game Details screen. The same Details page is used for every game, rather than creating a new screen for each installed game.
+
+Returning to the Home screen also ends the current in-memory Ranger display session.
 
 ## 6. game_details_screen.py
 
 ### Purpose and Displaying Game Information
 
-Shows the selected game's title, description, image, Back button, Play button, and a leaderboard placeholder. Individual games currently manage their own scores.
+Displays the selected game's name, description, artwork, visitor information form, Play button, and leaderboard area when leaderboard functionality is configured.
+
+The visitor form requires two pieces of information:
+
+- **Visitor Type:** Child or Adult.
+- **Player Code:** Exactly three letters, converted to uppercase.
+
+The three-letter code is used as a display tag in session and leaderboard information. It is not a unique account or verified identity. Multiple visitors may use the same code.
+
+The current form does not collect an exact age. The legacy `Age` field remains in the analytics CSV to preserve older records.
 
 ### Launching Games
 
-Checks the executable and starts it with `subprocess.Popen([executable_path], cwd=game_folder)`. Running from the game's folder allows it to find supporting files. Keep complete Unity builds together.
+The Hub checks the selected executable and launches it using Python's `subprocess` functionality.
+
+The game is started with its own folder as the working directory. This is important because many game builds rely on nearby files, folders, libraries, and assets.
+
+For example, Unity games may require their `_Data` folder and supporting DLL files to remain beside the executable. Copy the complete game build into its game folder instead of copying only the `.exe`.
 
 ### Monitoring Running Games and Automatic Hub Return
 
-A background thread waits for the launched process to finish. When it ends, the Hub saves the session and schedules an interface update through Kivy's `Clock`. The Hub window is shown and raised, and the screen returns to `home`.
+A background process watcher monitors the launched game. When the game process closes, the Hub records the session and uses Kivy's `Clock` to safely update the interface.
+
+The application then brings the Hub window back into view and returns to the Game Library.
+
+Some games can use the optional exit overlay setting. This provides an additional way for visitors to close a game and return to the Hub.
 
 ### Analytics Integration
 
-The start time is captured just before launch. The end time is recorded when the monitored process finishes. Duration is their difference in whole seconds. This measures process runtime, rather than game completion or active play.
+A session UUID is created for each game launch. The Hub records the start time before launching the game and the end time when the monitored process exits.
+
+Duration is calculated from those timestamps in seconds. This represents the time the game process remained open, not necessarily the amount of active gameplay or whether the player completed the game.
 
 ## 7. analytics.py
 
 ### Purpose and CSV Storage
 
-Stores anonymous usage locally in `Hub/data/analytics.csv`. The data folder is created when needed, and the first save creates headings when the CSV is absent.
+Stores visitor session information locally in:
+
+```text
+Hub/data/analytics.csv
+```
+
+The data folder and CSV file are created when needed. The current CSV structure contains the following fields:
 
 ```csv
-Session ID,Game Name,Start Time,End Time,Duration Seconds
+Session ID,Game Name,Player Type,Age,Player Code,Start Time,End Time,Duration Seconds
 ```
 
 ### Session Tracking
 
-Each saved session receives a unique UUID. Timestamps use local `YYYY-MM-DD HH:MM:SS` values. No visitor name is required.
+Each game launch receives a unique session ID. The session is associated with the game name, visitor category, three-letter player code, start time, end time, and process duration.
+
+The `Age` column is retained for older records. The current visitor form does not collect an exact age, so new sessions leave that field blank.
+
+Timestamps use the local date and time recorded by the computer. Session information is stored locally rather than uploaded to an online account service.
 
 ### How It Works
 
-- `save_game_session()` appends a completed session.
-- `load_sessions()` reads session dictionaries.
-- `delete_session(session_id)` removes matching session records.
-- `clear_all_sessions()` removes every record and retains the CSV headings.
-- `write_sessions()` rewrites retained rows after deletion.
+- `save_game_session()` saves a completed game session.
+- `load_sessions()` reads the saved session records.
+- `delete_session(session_id)` removes a selected session by its unique ID.
+- `clear_all_sessions()` removes all saved session records while retaining the CSV headings.
+- `write_sessions()` rewrites retained records without dropping visitor fields.
+- `category_counts()` summarizes Child, Adult, and unknown visitor categories.
+- `player_session_label()` formats the player code and visitor category for display.
 
-Older four-column CSV files are not automatically migrated. Back up and migrate them to the five-column format with unique IDs, or deliberately reset them before recording new data with this version.
+The application checks the existing CSV headings and can add newly introduced columns while preserving older records. Older records are not automatically assigned visitor categories or player codes that were never collected.
 
 ## 8. admin_menu_screen.py
 
 ### Purpose and How It Works
 
-Provides `ANALYTICS`, `GAME HUB SETTINGS`, and `Back to Game Library` navigation. The `admin` screen is now this menu.
+Provides the Ranger Control Center after a successful login.
+
+The menu gives Rangers an overview of visitor engagement and the current game library. It includes quick session totals, average session duration, most-played game information, and a small game-usage overview.
+
+The main administrative areas include:
+
+- **Analytics:** Opens the full Visitor Engagement dashboard.
+- **Game Hub Settings:** Opens the library management and configuration tools.
+- **Current Games:** Provides a quick look at the installed game library and its current health status.
+- **Close Launcher:** Closes the Hub application.
+
+The overview can be refreshed to reread session information and update the displayed library status.
 
 ## 9. analytics_screen.py
 
 ### Purpose and Reading Analytics
 
-Displays the Ranger Analytics dashboard. This file replaces the former `admin_screen.py`; its class must be named `AnalyticsScreen` to match the import in `main.py`.
+Displays the full Ranger Visitor Engagement dashboard. This screen is used to review recorded game sessions and understand how visitors are interacting with the installed games.
 
-Entering the screen or pressing Refresh rereads the CSV. Back returns to `admin`.
+The dashboard reads the local analytics CSV. It can be refreshed to load the latest saved sessions.
 
-### Analytics Calculations
+### Analytics Overview
 
-Summary cards show total sessions, most played game, and average duration. The Game Usage graph shows play counts as horizontal bars. The Individual Play Sessions list shows date, game, start time, duration, and a Delete button, with newest sessions first.
+The dashboard provides summary information about recorded sessions, including session totals, average session duration, game usage, and visitor engagement information.
 
-### Automatic Filters
+The detailed overview helps Rangers review the collected information without needing to open the CSV manually.
 
-Game, Start Date, End Date, and Duration dropdowns update the cards, graph, and list as soon as a selection changes.
+### Filters and Session Review
 
-Both date limits apply to the session's **start date**, inclusively. Date choices come from saved sessions. Duration choices are All Durations, Under 1 Minute (less than 60 seconds), 1–5 Minutes (60–300 seconds), and Over 5 Minutes (more than 300 seconds).
+The dashboard includes filtering and review controls so Rangers can narrow down the displayed session information.
 
-Clear Filters restores the unfiltered view. The current reload shows all sessions even if old filter labels remain selected; Clear Filters resets those labels too.
+Filters affect the displayed analytics rather than deleting the original records. Refreshing the dashboard reloads the locally saved session data.
 
-### Session Controls
+Individual session records can be reviewed and deleted when necessary. Deleting a selected session removes that record from the stored analytics data. Clear All Session Data removes all saved sessions after confirmation.
 
-Delete asks for confirmation and removes the selected session by ID. Clear All Session Data asks for confirmation and removes every saved session, including those hidden by filters. Both reload the dashboard afterward. Clear Filters only changes the view and does not remove records.
+### PDF Reports
+
+The dashboard includes a PDF Report option. Rangers can preview a report and save the generated PDF to a selected location.
+
+The report is generated from the session information available to the dashboard. The generated PDF is a separate report file and does not replace the original analytics CSV.
+
+Generated reports are stored under `Hub/reports/` by default when that location is selected.
 
 ## 10. settings_screen.py
 
-### Purpose and Current State
+### Purpose and Current Features
 
-Provides the future home for Game Management and Kiosk Controls. The Manage Games button is currently disabled, and the kiosk section contains a placeholder note. No actual game-management or kiosk-setting changes are available yet. Back returns to `admin`.
+Provides the main Ranger settings area for managing the game library and reviewing its health.
+
+The screen contains the Game Library, Library Health, and a separate Leaderboard Settings area.
+
+### Game Library Management
+
+Rangers can review installed game entries and make supported changes to the game library.
+
+Current management features include:
+
+- Editing game descriptions and display information.
+- Replacing game thumbnails and details artwork.
+- Hiding or showing games in the visitor Game Library.
+- Managing game order.
+- Refreshing the game library after changes.
+
+Changes to game information are saved to the relevant `game.json` file. Artwork replacements are copied into the game folder and referenced by the manifest. Original artwork files are retained.
+
+### Library Health
+
+Library Health checks game folders and their manifests for common problems.
+
+Checks include missing files, invalid manifest information, unsafe paths, and optional leaderboard setup issues.
+
+Health results distinguish between problems that prevent a game from loading or starting and warnings that need attention but do not necessarily block the game.
+
+The health scan is a file and configuration check. It does not prove that a game will run correctly, that every asset works inside its original game engine, or that the complete game build is error-free.
+
+### Leaderboard Settings
+
+Leaderboard Settings provides a separate area for reviewing and configuring supported leaderboard functionality.
+
+A game can launch without leaderboard integration. However, automatically recording a real score or completion time requires the game itself to submit a valid result file using the Hub's expected format.
 
 ## 11. Adding a New Game
 
-1. Create a game folder inside `Games/`.
-2. Copy the complete build and all supporting files into it.
-3. Add a valid `game.json` and the game images. These two are committed to git. The build itself is not.
-4. Match manifest filenames to installed files.
-5. Restart the Hub.
-6. Check the card, Details page, launch, game exit, automatic return, and saved session.
+1. Create a new folder inside the configured Games directory.
+2. Copy the complete game build and all supporting files into that folder.
+3. Add a valid `game.json` file.
+4. Add a thumbnail image and, if needed, a separate details image.
+5. If the game will submit leaderboard results, add the required leaderboard configuration and implement the result-file submission described below.
+6. Make sure the executable and image filenames match the manifest.
+7. Use the Ranger library refresh or restart the Hub.
+8. Check the game card, Details page, visitor form, launch, game exit, automatic return, and saved session.
+9. If leaderboard integration is enabled, test both a completed result and an unfinished session.
+
+Only the game manifest and supported image files are generally tracked in Git. The executable and supporting build files must be installed separately when setting up the kiosk.
 
 ## 12. game.json Format
+
+A basic game manifest can look like this:
 
 ```json
 {
@@ -204,21 +351,105 @@ Provides the future home for Game Management and Kiosk Controls. The Manage Game
     "description": "Short description of the game.",
     "executable": "NewGame.exe",
     "thumbnail": "thumbnail.jpg",
-    "details_image": "details_image.jpg"
+    "details_image": "details_image.jpg",
+    "hidden": false,
+    "order": 0,
+    "needsExitOverlay": false
 }
 ```
 
-Name, executable, and thumbnail are required. Description and Details image are optional. File paths are resolved from the game's folder. Use double quotes and valid JSON without a trailing comma.
+The `name` and `executable` fields are required. The description, thumbnail, details image, visibility, order, and exit overlay settings provide additional information and behavior.
 
-## 13. Future Development
+| Field | Purpose |
+| --- | --- |
+| `name` | Name displayed in the Game Library |
+| `description` | Short description displayed on the Details page |
+| `executable` | Relative path to the game's executable |
+| `thumbnail` | Relative path to the Game Library thumbnail |
+| `details_image` | Optional Details page image; can fall back to the thumbnail |
+| `hidden` | Hides the game from the visitor Game Library when set to `true` |
+| `order` | Controls the game's position when set to a valid nonnegative integer |
+| `needsExitOverlay` | Enables the optional exit overlay for games that need it |
 
-- Ranger/Admin authentication before the Admin Menu.
-- Actual game management, including enabling and disabling games.
-- Working kiosk controls, automatic startup, fullscreen behavior, and controlled exit.
-- Final styling, accessibility, and touchscreen testing.
-- Testing all game builds, exit paths, and automatic window return.
-- Analytics migration, reload/filter consistency, and stronger error handling.
-- Possible export, additional analytics, and final leaderboard decisions.
-- Packaging, deployment, and student/sponsor handoff.
+Paths should be relative to the game's folder. Do not use absolute paths or `..` to reference files outside the folder. Use valid JSON with double quotes and no trailing commas.
 
-The current source contains the documented features, but final kiosk testing and deployment remain unfinished. See `Documentation/TECHNICAL_DOCUMENTATION.md` for the fuller explanation of each component and maintenance notes.
+## 13. Leaderboard Integration
+
+### Purpose
+
+The leaderboard system allows compatible games to submit a score or completion time to the Hub. The Hub can then associate the result with the session and display rankings for that game.
+
+Adding a leaderboard configuration does not automatically extract scores from an existing game. The game itself must be updated to submit a result.
+
+### leaderboard.json Configuration
+
+A game that supports leaderboard results uses a `leaderboard.json` file beside its `game.json` manifest.
+
+Example:
+
+```json
+{
+    "version": 1,
+    "enabled": true,
+    "metric": "completion_time_seconds",
+    "direction": "lower"
+}
+```
+
+Supported metrics are:
+
+- `score` — commonly ranked from highest to lowest.
+- `completion_time_seconds` — commonly ranked from lowest to highest.
+
+The `direction` value determines whether higher or lower values rank first.
+
+### Game Result Submission
+
+The Hub provides the launched game with environment variables that identify the current session and where its result should be saved.
+
+| Environment Variable | Purpose |
+| --- | --- |
+| `GAME_HUB_SESSION_ID` | Unique ID for the current game launch |
+| `GAME_HUB_GAME_ID` | Game folder name used as the game identifier |
+| `GAME_HUB_RESULT_PATH` | Full path where the game should write its result JSON |
+
+Example result format:
+
+```json
+{
+    "version": 1,
+    "session_id": "USE_THE_LAUNCH_ENVIRONMENT_VALUE",
+    "game_id": "USE_THE_LAUNCH_ENVIRONMENT_VALUE",
+    "completed": true,
+    "score": 1250,
+    "completion_time_seconds": 72.4
+}
+```
+
+The example session and game IDs must be replaced with the values supplied by the Hub. A game should write its result file before the launched process exits.
+
+For an unfinished run, the game can submit `completed: false` with the required version and IDs. For a completed run, it should submit the configured metric as a valid JSON number.
+
+The Hub validates the result before saving it. Missing or invalid results can appear as Library Health warnings. Games without leaderboard integration can still launch and generate ordinary session analytics.
+
+See `Documentation/VERIFICATION.md` for the more detailed result format, validation rules, and storage behavior.
+
+## 14. Future Development and Remaining Work
+
+The project has moved beyond the original launcher and basic analytics design. The main systems for Ranger access, game management, visitor engagement, session storage, reporting, and leaderboard support are implemented in the current development source.
+
+The remaining work is focused on verification, deployment, and improving reliability.
+
+- Final touchscreen testing on the actual kiosk hardware.
+- Testing all installed game builds, including normal exits, early quits, crashes, and automatic Hub return.
+- Verifying game-specific leaderboard integration and result handling.
+- Confirming the configured Games directory and file permissions on the deployment device.
+- Validating a clean installation using the setup scripts on the target Windows environment.
+- Finalizing automatic startup, kiosk lockdown, fullscreen behavior, and controlled exit for deployment.
+- Reviewing analytics accuracy and long-term storage needs.
+- Improving error handling and documenting recovery steps for common library and game-launch problems.
+- Completing packaging and preparing the final developer and sponsor handoff.
+
+The current source includes packaging scripts under `Packaging/`, but a successful installer build and final kiosk deployment should be verified separately before treating them as complete.
+
+For additional implementation details, see `Documentation/VERIFICATION.md`.
