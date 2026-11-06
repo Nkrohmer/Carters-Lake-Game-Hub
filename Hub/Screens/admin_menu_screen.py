@@ -18,7 +18,7 @@ from hub_config import get_games_directory
 from Screens.analytics_screen import (
     INK, MUTED, WATER, TEAL, FOREST, PAPER, SURFACE, WHITE, PALE,
     DANGER, LOGO_PATH, background, text_label, action_button,
-    press_feedback, FilterOption, UsageBar,
+    press_feedback, FilterOption, UsageBar, RANGER_BUTTON_HEIGHT,
 )
 
 
@@ -54,8 +54,8 @@ class AdminMenuScreen(Screen):
         self.quick_games = {}
         self.games_open = True
         background(self, PAPER, 0)
-        root = BoxLayout(orientation='vertical', padding=dp(20), spacing=dp(16))
-        header = BoxLayout(padding=dp(16), spacing=dp(14), size_hint_y=None, height=dp(100))
+        root = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(10))
+        header = BoxLayout(padding=dp(12), spacing=dp(14), size_hint_y=None, height=dp(80))
         background(header, WATER)
         header.add_widget(action_button('< Home', self.go_back, size_hint_x=None, width=dp(100)))
         titles = BoxLayout(orientation='vertical')
@@ -72,77 +72,75 @@ class AdminMenuScreen(Screen):
         header.add_widget(logo)
         root.add_widget(header)
 
-        self.scroll = ScrollView(do_scroll_x=False)
-        body = BoxLayout(orientation='vertical', spacing=dp(14), size_hint_y=None)
-        body.bind(minimum_height=body.setter('height'))
-        welcome = BoxLayout(spacing=dp(12), size_hint_y=None, height=dp(48))
+        # A fixed page frame; only the Current Games list scrolls.
+        body = BoxLayout(orientation='vertical', spacing=dp(8))
+        welcome = BoxLayout(spacing=dp(12), size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT))
         welcome.add_widget(text_label('Welcome, Ranger', 26, bold=True))
         welcome.add_widget(action_button('Refresh Overview', self.refresh_overview,
                                          size_hint_x=None, width=dp(175)))
         body.add_widget(welcome)
         self.overview_status = text_label('An overview of your library and visitor engagement.', 14, MUTED,
-                                          size_hint_y=None, height=dp(42))
+                                          size_hint_y=None, height=dp(28))
         body.add_widget(self.overview_status)
-        self.options = GridLayout(cols=2, spacing=dp(20), size_hint_y=None)
+        self.options = GridLayout(cols=2, spacing=dp(14))
 
         analytics_panel = self.panel('01 / VISITOR INSIGHTS', 'Analytics', TEAL)
         analytics_panel.add_widget(text_label('All recorded sessions - a quick look before exploring the full dashboard.',
-                                               15, MUTED, size_hint_y=None, height=dp(52)))
-        metrics = GridLayout(cols=2, spacing=dp(12), size_hint_y=None, height=dp(100))
+                                               15, MUTED, size_hint_y=None, height=dp(44)))
+        metrics = GridLayout(cols=2, spacing=dp(12), size_hint_y=None, height=dp(90))
         self.session_value = self.metric(metrics, 'TOTAL SESSIONS')
         self.average_value = self.metric(metrics, 'AVG. SESSION')
         analytics_panel.add_widget(metrics)
         self.popular = text_label('Most played: No data yet', 17, FOREST, bold=True,
-                                   size_hint_y=None, height=dp(56), shorten=True, shorten_from='right')
+                                   size_hint_y=None, height=dp(40), shorten=True, shorten_from='right')
         analytics_panel.add_widget(self.popular)
         analytics_panel.add_widget(text_label('TOP GAMES / SESSION COUNT', 12, MUTED,
-                                               size_hint_y=None, height=dp(28)))
+                                               size_hint_y=None, height=dp(24)))
         self.mini_chart = BoxLayout(orientation='vertical', spacing=dp(8))
         analytics_panel.add_widget(self.mini_chart)
         analytics_panel.add_widget(action_button('Open Full Analytics  >', self.open_analytics, color=TEAL,
-                                                 size_hint_y=None, height=dp(54)))
+                                                 size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT)))
         self.options.add_widget(analytics_panel)
 
         settings_panel = self.panel('02 / LAUNCHER MANAGEMENT', 'Game Hub Settings', FOREST)
-        self.library_summary = text_label('Reading library...', 16, size_hint_y=None, height=dp(62))
+        self.library_summary = text_label('Reading library...', 16, size_hint_y=None, height=dp(42))
         settings_panel.add_widget(self.library_summary)
-        self.directory_label = text_label('', 14, MUTED, size_hint_y=None, height=dp(66))
+        self.directory_label = text_label('', 14, MUTED, size_hint_y=None, height=dp(38))
         settings_panel.add_widget(self.directory_label)
         self.games_toggle = action_button('Current Games  v', self.toggle_game_list,
-                                           color=WATER, size_hint_y=None, height=dp(48))
+                                           color=WATER, size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT))
         settings_panel.add_widget(self.games_toggle)
         self.games_list = BoxLayout(orientation='vertical', spacing=dp(6), size_hint_y=None)
         self.games_list.bind(minimum_height=self.games_list.setter('height'))
-        self.games_scroll = ScrollView(do_scroll_x=False, size_hint_y=None, height=dp(280))
+        self.games_scroll = ScrollView(do_scroll_x=False)
         self.games_scroll.add_widget(self.games_list)
         settings_panel.add_widget(self.games_scroll)
         self.quick_status = text_label('Red: cannot load/start. Yellow: needs attention. Open Full Settings for help.',
-                                       13, MUTED, size_hint_y=None, height=dp(48))
+                                       13, MUTED, size_hint_y=None, height=dp(32))
         settings_panel.add_widget(self.quick_status)
-        settings_panel.add_widget(Widget())  # Keep the main actions together at the bottom.
+        self.games_spacer = Widget(size_hint_y=None, height=0)
+        settings_panel.add_widget(self.games_spacer)
         settings_panel.add_widget(action_button('Open Full Settings  >', self.open_settings,
-                                                size_hint_y=None, height=dp(54)))
+                                                size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT)))
         self.options.add_widget(settings_panel)
         body.add_widget(self.options)
 
-        footer = BoxLayout(size_hint_y=None, height=dp(54), spacing=dp(12))
+        footer = BoxLayout(size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT), spacing=dp(12))
         footer.add_widget(text_label('Carters Lake Game Hub / U.S. Army Corps of Engineers', 12, MUTED))
         footer.add_widget(action_button('Close Launcher', self.close_launcher, color=DANGER,
                                         size_hint_x=None, width=dp(165)))
         body.add_widget(footer)
-        self.scroll.add_widget(body)
-        root.add_widget(self.scroll)
+        root.add_widget(body)
         self.add_widget(root)
-        self.bind(width=self.resize_layout)
-        self.scroll.bind(height=self.resize_layout)
+        self.bind(width=self.resize_layout, height=self.resize_layout)
         self.resize_layout()
 
     def panel(self, eyebrow, title, accent):
         # Panels hold independent controls, so the background is not a button.
-        panel = BoxLayout(orientation='vertical', padding=dp(22), spacing=dp(12))
+        panel = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(8))
         background(panel, SURFACE)
-        panel.add_widget(text_label(eyebrow, 12, accent, bold=True, size_hint_y=None, height=dp(24)))
-        panel.add_widget(text_label(title, 26, bold=True, size_hint_y=None, height=dp(44)))
+        panel.add_widget(text_label(eyebrow, 12, accent, bold=True, size_hint_y=None, height=dp(18)))
+        panel.add_widget(text_label(title, 26, bold=True, size_hint_y=None, height=dp(32)))
         return panel
 
     def metric(self, parent, title):
@@ -155,13 +153,10 @@ class AdminMenuScreen(Screen):
         return value
 
     def resize_layout(self, *args):
-        narrow = self.width < dp(950)
-        self.options.cols = 1 if narrow else 2
-        # Fill tall screens, while allowing scrolling on smaller displays.
-        available = self.scroll.height - dp(186)
-        panel_height = max(dp(590) + self.games_scroll.height, available)
-        self.options.height = panel_height * 2 + dp(20) if narrow else panel_height
-        self.header_title.font_size = dp(22 if narrow else 28)
+        # On kiosk displays both panels fit beside each other in the fixed frame.
+        portrait = self.width < dp(850) and self.height >= dp(1100)
+        self.options.cols = 1 if portrait else 2
+        self.header_title.font_size = dp(22 if self.width < dp(950) else 28)
 
     def on_pre_enter(self, *args):
         self.refresh_overview()
@@ -233,10 +228,14 @@ class AdminMenuScreen(Screen):
 
     def update_game_list_size(self):
         self.games_toggle.text = f'Current Games ({len(self.quick_games)})  ' + ('v' if self.games_open else '>')
-        self.games_scroll.height = min(dp(460), max(dp(76), len(self.quick_games) * dp(82))) if self.games_open else 0
+        self.games_scroll.size_hint_y = 1 if self.games_open else None
+        if not self.games_open:
+            self.games_scroll.height = 0
         self.games_scroll.opacity = 1 if self.games_open else 0
         self.games_scroll.disabled = not self.games_open
-        self.resize_layout()
+        self.games_spacer.size_hint_y = None if self.games_open else 1
+        if self.games_open:
+            self.games_spacer.height = 0
 
     def edit_game(self, game):
         # Open the existing editor directly, without navigating away.

@@ -13,10 +13,11 @@ from kivy.uix.gridlayout import GridLayout
 from Screens.analytics_screen import (
     RoundedActionButton as Button, background, text_label, action_button,
     PAPER, SURFACE, INK, MUTED, WATER, FOREST, PALE, TEAL, WHITE, DANGER, LOGO_PATH,
+    RANGER_BUTTON_HEIGHT, GAME_HEALTH_BUTTON_HEIGHT,
 )
 from native_file_dialogs import choose_image_file
 from game_loader import load_games
-from library_health import inspect_library, entry_severity, issue_guidance, issue_summary, WARNING_COLOR
+from library_health import inspect_library, entry_severity, WARNING_COLOR
 from game_management import update_game, set_hidden, save_order
 from leaderboard import saved_scores
 from Screens.arrange_games import ArrangeGamesPopup
@@ -41,37 +42,35 @@ class SettingsScreen(Screen):
         if LOGO_PATH.is_file():
             header.add_widget(Image(source=str(LOGO_PATH), fit_mode='contain', size_hint_x=None, width=dp(110)))
         root.add_widget(header)
-        scroll = ScrollView(do_scroll_x=False)
-        body = BoxLayout(orientation='vertical', spacing=dp(14), size_hint_y=None)
-        body.bind(minimum_height=body.setter('height'))
+        # The page stays fixed; each preview list has its own ScrollView.
+        body = BoxLayout(orientation='vertical', spacing=dp(14))
         metrics = GridLayout(cols=3, spacing=dp(12), size_hint_y=None, height=dp(112))
         self.overview_metrics = metrics
         self.total_value = self.metric(metrics, 'VALID GAME ENTRIES')
         self.shown_value = self.metric(metrics, 'SHOWN ON HOME')
         self.hidden_value = self.metric(metrics, 'HIDDEN GAMES')
         body.add_widget(metrics)
-        self.tools = GridLayout(cols=4, spacing=dp(12), size_hint_y=None, height=dp(64))
+        self.tools = GridLayout(cols=3, spacing=dp(12), size_hint_y=None, height=dp(64))
         self.tools.add_widget(action_button('Directories', self.open_directory, color=WATER))
-        self.tools.add_widget(action_button('Arrange Games', self.arrange_games))
         self.tools.add_widget(action_button('Ranger Password', self.open_access, color=WATER))
         self.tools.add_widget(action_button('Refresh Games', self.refresh_games, color=TEAL))
         body.add_widget(self.tools)
         self.status = text_label('Open the Library Hub to manage games or review issues.', 18, MUTED,
-                                  size_hint_y=None, height=dp(52))
+                                  size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT))
         body.add_widget(self.status)
         # Two matching panels keep summaries readable without repeating game controls.
-        self.management_panels = GridLayout(cols=2, spacing=dp(14), size_hint_y=None)
-        leaderboards = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
+        self.management_panels = GridLayout(cols=2, spacing=dp(14))
+        leaderboards = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(10))
         background(leaderboards, SURFACE)
         leaderboards.add_widget(text_label('Leaderboard Settings', 25, WATER, bold=True,
-                                           size_hint_y=None, height=dp(40)))
+                                           size_hint_y=None, height=dp(34)))
         leaderboards.add_widget(text_label('Saved results at a glance', 17, MUTED,
-                                           size_hint_y=None, height=dp(30)))
-        totals = GridLayout(cols=2, spacing=dp(10), size_hint_y=None, height=dp(104))
+                                           size_hint_y=None, height=dp(26)))
+        totals = GridLayout(cols=2, spacing=dp(10), size_hint_y=None, height=dp(100))
         self.score_total = self.metric(totals, 'SAVED RESULTS')
         self.score_games = self.metric(totals, 'GAMES WITH RESULTS')
         leaderboards.add_widget(totals)
-        self.leaderboard_summary = text_label('', 16, MUTED, size_hint_y=None, height=dp(32))
+        self.leaderboard_summary = text_label('', 16, MUTED, size_hint_y=None, height=dp(26))
         leaderboards.add_widget(self.leaderboard_summary)
         score_scroll = ScrollView(do_scroll_x=False)
         self.score_preview = BoxLayout(orientation='vertical', spacing=dp(8), size_hint_y=None)
@@ -82,13 +81,13 @@ class SettingsScreen(Screen):
             lambda button: self.open_leaderboard(), color=WATER, size_hint_y=None, height=dp(60)))
         self.management_panels.add_widget(leaderboards)
 
-        self.health_panel = BoxLayout(orientation='vertical', padding=dp(16), spacing=dp(12))
+        self.health_panel = BoxLayout(orientation='vertical', padding=dp(14), spacing=dp(10))
         background(self.health_panel, SURFACE)
         self.health_panel.add_widget(text_label('Library Health', 25, WATER, bold=True,
-                                                size_hint_y=None, height=dp(40)))
+                                                size_hint_y=None, height=dp(34)))
         self.health_panel.add_widget(text_label('Review issues or manage your games', 17, MUTED,
-                                                size_hint_y=None, height=dp(30)))
-        self.health_summary = text_label('', 17, MUTED, size_hint_y=None, height=dp(40))
+                                                size_hint_y=None, height=dp(26)))
+        self.health_summary = text_label('', 17, MUTED, size_hint_y=None, height=dp(34))
         self.health_panel.add_widget(self.health_summary)
         self.health_preview = GridLayout(cols=1, spacing=dp(10), size_hint_y=None)
         self.health_preview.bind(minimum_height=self.health_preview.setter('height'))
@@ -100,8 +99,7 @@ class SettingsScreen(Screen):
         self.management_panels.add_widget(self.health_panel)
         body.add_widget(self.management_panels)
 
-        scroll.add_widget(body)
-        root.add_widget(scroll)
+        root.add_widget(body)
         self.add_widget(root)
         self.bind(width=self.resize_settings, height=self.resize_settings)
         self.resize_settings()
@@ -122,11 +120,10 @@ class SettingsScreen(Screen):
         self.header.height = dp(96 if short else 120)
         self.overview_metrics.height = dp(100 if short else 112)
         self.status.height = dp(36 if short else 52)
-        self.tools.cols = 2 if narrow else 4
+        self.tools.cols = 2 if narrow else 3
         self.tools.height = dp(128 if narrow else 56 if short else 64)
         self.management_panels.cols = 1 if narrow else 2
-        panel_height = max(dp(400), self.height - dp(380 if short else 440))
-        self.management_panels.height = panel_height * 2 + dp(14) if narrow else panel_height
+        # The two panels share the remaining space instead of extending the page.
         self.page_title.font_size = dp(28 if narrow else 34)
 
     def on_pre_enter(self, *args):
@@ -180,7 +177,8 @@ class SettingsScreen(Screen):
             report = {'error': str(error), 'entries': []}
         if report['error']:
             self.health_summary.text = 'Library check unavailable'
-            self.add_health_notice('Check Directories', 'The game library could not be checked. Open Library Health for details.', DANGER)
+            self.add_health_notice('Check Directories', 'The game library could not be checked.',
+                                   DANGER, on_release=self.open_directory)
             return
         issues = [entry for entry in report['entries'] if entry['issues']]
         severe = sum(entry_severity(entry) == 'severe' for entry in issues)
@@ -195,24 +193,20 @@ class SettingsScreen(Screen):
         for entry in issues[:4]:
             severe_issue = entry_severity(entry) == 'severe'
             shade = DANGER if severe_issue else WARNING_COLOR
-            message = next((message for message in entry['issues']
-                            if issue_guidance(message)[0] == 'severe'), entry['issues'][0])
             title = ('NEEDS REPAIR - ' if severe_issue else 'WARNING - ') + entry['name']
-            impact = 'Cannot load or start.' if severe_issue else 'Can still run; needs attention.'
-            # Keep troubleshooting instructions in the full Library Health view.
-            summary = issue_summary(message)
-            extra = len(entry['issues']) - 1
-            detail = summary + '\n' + impact
-            if extra:
-                detail += f' {extra} more issue(s).'
-            self.add_health_notice(title, detail, shade, folder=entry['folder'])
+            self.health_preview.add_widget(action_button(
+                title, lambda button, folder=entry['folder']: self.open_game_health(folder),
+                color=shade, size_hint_y=None, height=dp(GAME_HEALTH_BUTTON_HEIGHT), font_size=dp(18)))
 
-    def add_health_notice(self, title, message, shade, folder=None):
+    def add_health_notice(self, title, message, shade, on_release=None):
         card = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(8), size_hint_y=None)
         card.bind(minimum_height=card.setter('height'))
         background(card, PAPER)
-        card.add_widget(action_button(title, lambda button, target=folder: self.open_health(button, selected_folder=target), color=shade,
-                                      size_hint_y=None, height=dp(58)))
+        if on_release is None:
+            card.add_widget(text_label(title, 17, shade, bold=True, size_hint_y=None, height=dp(38)))
+        else:
+            card.add_widget(action_button(title, on_release, color=shade,
+                                          size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT)))
         label = Label(text=message, color=INK, font_size=dp(16), halign='left',
                       valign='top', size_hint_y=None)
         label.bind(width=lambda widget, width: setattr(widget, 'text_size', (width, None)),
@@ -228,10 +222,13 @@ class SettingsScreen(Screen):
         popup.bind(on_dismiss=lambda *args: self.refresh())
         popup.open()
 
-    def open_health(self, button, selected_folder=None):
-        popup = KioskControlsPopup(owner=self, section='health', selected_folder=selected_folder)
+    def open_health(self, button):
+        popup = KioskControlsPopup(owner=self, section='health')
         popup.bind(on_dismiss=lambda *args: self.refresh())
         popup.open()
+
+    def open_game_health(self, folder):
+        KioskControlsPopup(owner=self, section='health', selected_folder=folder).open()
 
     def open_access(self, button):
         KioskControlsPopup(owner=self, section='access').open()
@@ -294,6 +291,7 @@ class SettingsScreen(Screen):
             self.confirm('Apply this arrangement to the Home launcher?', lambda: self.save(lambda: save_order(ordered_games), {'popup': popup, 'error': popup.status}))
         popup = ArrangeGamesPopup(games=games, on_save=request_save)
         popup.open()
+        return popup
 
 
     def edit(self, game):
@@ -381,9 +379,9 @@ class SettingsScreen(Screen):
         error.bind(text=lambda label, value: setattr(label, 'height', dp(44) if value else 0))
         error.color = DANGER
         for key, title, card in (('thumbnail', 'Thumbnail', home_card), ('details_image', 'Details image / GIF', details_card)):
-            row = BoxLayout(orientation='vertical', size_hint_y=None, height=dp(84), spacing=dp(6))
-            artwork_buttons = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(52))
-            choose = Button(text='Replace ' + title, font_size=dp(17), size_hint_y=None, height=dp(52))
+            row = BoxLayout(orientation='vertical', size_hint_y=None, height=dp(88), spacing=dp(6))
+            artwork_buttons = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT))
+            choose = Button(text='Replace ' + title, font_size=dp(17), size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT))
             current = Label(text=str(game.get(key) or 'Uses thumbnail'), color=INK,
                             shorten=True, shorten_from='left', font_size=dp(12))
             current.bind(size=lambda item, size: setattr(item, 'text_size', size))
