@@ -46,6 +46,41 @@ Config.set('input', 'mouse', 'mouse,disable_multitouch')
 class CartersLakeApp(App):
 
     title = "Carters Lake Game Hub"
+    INACTIVITY_TIMEOUT = 10
+
+    def reset_inactivity_timer(self, *args):
+        event = getattr(self, "_inactivity_event", None)
+        if event is not None:
+            event.cancel()
+
+        self._inactivity_event = Clock.schedule_once(
+            self.return_to_welcome, self.INACTIVITY_TIMEOUT
+        )
+
+    def return_to_welcome(self, dt):
+        if self.screen_manager.current != "welcome":
+            self.screen_manager.transition.direction = "right"
+            self.screen_manager.current = "welcome"
+        else:
+            self.reset_inactivity_timer()
+
+
+        self.reset_inactivity_timer()
+
+    def on_activity(self, *args):
+        self.reset_inactivity_timer()
+        return False
+
+    def on_screen_change(self, instance, current_screen):
+        self.reset_inactivity_timer()
+
+    def cleanup(self, *args):
+        event = getattr(self, "_inactivity_event", None)
+        if event is not None:
+            event.cancel()
+
+        Window.unbind(on_touch_down=self.on_activity)
+        Window.unbind(on_key_down=self.on_activity)
 
     def build(self):
 
@@ -76,11 +111,26 @@ class CartersLakeApp(App):
             SettingsScreen(name="settings")
         )
 
-        # Visitors start at the new welcome page.
+        self.screen_manager = screen_manager
+
+        # Start at welcome screen.
         screen_manager.current = "welcome"
 
+        # Monitor mouse/touch and keyboard activity.
+        Window.bind(on_touch_down=self.on_activity)
+        Window.bind(on_key_down=self.on_activity)
+
+        # Reset timer whenever screens change.
+        screen_manager.bind(current=self.on_screen_change)
+
+        # Start inactivity countdown.
+        self.reset_inactivity_timer()
+
         self.tap_feedback = install_tap_feedback(screen_manager)
+
+        self.bind(on_stop=self.cleanup)
         self.bind(on_stop=lambda *args: self.tap_feedback.dispose())
+
         return screen_manager
 
 
