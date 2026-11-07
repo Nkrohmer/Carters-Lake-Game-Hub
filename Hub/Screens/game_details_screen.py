@@ -21,6 +21,7 @@ from kivy.graphics import Color, RoundedRectangle
 from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
+from kivy.uix.widget import Widget
 from kivy.uix.button import Button
 from kivy.uix.popup import Popup
 from kivy.uix.textinput import TextInput
@@ -208,6 +209,27 @@ class PanelButton(Button):
 
     def _on_release_style(self, *args):
         self._color_instr.rgba = PANEL_COLOR
+
+
+class OptionButton(PanelButton):
+    """Rounded choice button that stays highlighted while selected."""
+
+    ACCENT = (0.20, 0.68, 0.66, 1)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.selected = False
+
+    def set_selected(self, selected):
+        self.selected = selected
+        self._color_instr.rgba = self.ACCENT if selected else PANEL_COLOR
+
+    def _on_press_style(self, *args):
+        if not self.selected:
+            self._color_instr.rgba = PANEL_COLOR_DOWN
+
+    def _on_release_style(self, *args):
+        self._color_instr.rgba = self.ACCENT if self.selected else PANEL_COLOR
 
 
 # ------------------------------------------------------------
@@ -483,40 +505,100 @@ class GameDetailsScreen(Screen):
     def show_player_info_popup(self):
         """Ask for minimal player analytics before starting a game."""
 
+        MUTED = (0.72, 0.86, 0.85, 1)
+        ACCENT = OptionButton.ACCENT
+        FIELD = (0.04, 0.07, 0.09, 0.95)
+        ERROR = (1.0, 0.45, 0.42, 1)
+
+        # Card the popup content sits on (the Popup chrome itself is hidden).
         content = BoxLayout(
             orientation="vertical",
-            spacing=12,
-            padding=18,
+            spacing=dp(14),
+            padding=(dp(32), dp(28), dp(32), dp(28)),
         )
+        add_rounded_background(content, (0.06, 0.15, 0.18, 0.98), radius=dp(28))
 
-        content.add_widget(Label(
-            text="Before you play, tell us a little about this session.",
-            font_size=18,
-            size_hint_y=None,
-            height=48,
-        ))
+        def small_caption(text):
+            caption = Label(
+                text=text,
+                font_size=dp(13),
+                bold=True,
+                color=MUTED,
+                halign="left",
+                valign="bottom",
+                size_hint_y=None,
+                height=dp(22),
+            )
+            caption.bind(size=lambda lbl, size: setattr(lbl, "text_size", size))
+            return caption
 
-        content.add_widget(Label(text="Player category", size_hint_y=None, height=dp(26)))
-        player_type = Spinner(
-            text="Choose Child or Adult",
-            values=("Child", "Adult"),
+        # ---- Header ----
+        title = Label(
+            text="Ready to play?",
+            font_size=dp(30),
+            bold=True,
             size_hint_y=None,
-            height=dp(56),
+            height=dp(44),
         )
-        content.add_widget(player_type)
-
-        content.add_widget(Label(
-            text="Player Name (three letters)",
+        subtitle = Label(
+            text="Tell us a little about this session.",
+            font_size=dp(17),
+            color=MUTED,
             size_hint_y=None,
-            height=32,
-        ))
+            height=dp(26),
+        )
+        content.add_widget(title)
+        content.add_widget(subtitle)
+        content.add_widget(Widget(size_hint_y=None, height=dp(4)))
+
+        # ---- Child / Adult choice ----
+        content.add_widget(small_caption("WHO IS PLAYING?"))
+        choice_row = BoxLayout(
+            spacing=dp(14), size_hint_y=None, height=dp(64)
+        )
+        child_button = OptionButton(
+            text="Child", font_size=dp(22), bold=True, radius=dp(32)
+        )
+        adult_button = OptionButton(
+            text="Adult", font_size=dp(22), bold=True, radius=dp(32)
+        )
+        choice_row.add_widget(child_button)
+        choice_row.add_widget(adult_button)
+        content.add_widget(choice_row)
+
+        selection = {"category": None}
+
+        def choose(category):
+            selection["category"] = category
+            child_button.set_selected(category == "child")
+            adult_button.set_selected(category == "adult")
+            status.text = ""
+
+        child_button.bind(on_release=lambda *_: choose("child"))
+        adult_button.bind(on_release=lambda *_: choose("adult"))
+
+        # ---- Three-letter name ----
+        content.add_widget(small_caption("PLAYER NAME  (3 LETTERS)"))
+        field_wrap = BoxLayout(size_hint_y=None, height=dp(72))
+        field_color = add_rounded_background(field_wrap, FIELD, radius=dp(20))
         code_input = TextInput(
             hint_text="ABC",
             multiline=False,
-            size_hint_y=None,
-            height=48,
-            font_size=20,
+            font_size=dp(34),
+            halign="center",
+            background_normal="",
+            background_active="",
+            background_color=(0, 0, 0, 0),
+            foreground_color=(1, 1, 1, 1),
+            hint_text_color=(1, 1, 1, 0.25),
+            cursor_color=ACCENT,
+            padding=(dp(12), dp(10), dp(12), dp(10)),
         )
+
+        def center_text(instance, height):
+            instance.padding = (dp(12), dp(10), dp(12), dp(8))
+
+        code_input.bind(height=center_text)
         code_input.bind(
             text=lambda instance, value: setattr(
                 instance, "text", "".join(
@@ -525,42 +607,77 @@ class GameDetailsScreen(Screen):
                 )[:3]
             )
         )
-        content.add_widget(code_input)
+        code_input.bind(
+            focus=lambda instance, focused: setattr(
+                field_color, "rgba", (0.08, 0.20, 0.23, 1) if focused else FIELD
+            )
+        )
+        field_wrap.add_widget(code_input)
+        content.add_widget(field_wrap)
 
+        # ---- Validation message ----
         status = Label(
             text="",
-            color=(0.7, 0.1, 0.1, 1),
+            font_size=dp(15),
+            color=ERROR,
             size_hint_y=None,
-            height=32,
+            height=dp(26),
         )
         content.add_widget(status)
 
+        # ---- Actions ----
         actions = BoxLayout(
-            size_hint_y=None,
-            height=54,
-            spacing=12,
+            size_hint_y=None, height=dp(60), spacing=dp(14)
         )
-        popup = Popup(
-            title="Visitor Information",
-            content=content,
-            size_hint=(0.8, 0.8),
-            auto_dismiss=False,
+        cancel_button = PanelButton(
+            text="Cancel", font_size=dp(19), radius=dp(30), size_hint_x=.38
         )
+        submit_button = Button(
+            text="Continue to Game",
+            font_size=dp(20),
+            bold=True,
+            background_normal="",
+            background_down="",
+            background_color=(0, 0, 0, 0),
+            color=(0.02, 0.10, 0.12, 1),
+            size_hint_x=.62,
+        )
+        submit_color = add_rounded_background(
+            submit_button, ACCENT, radius=dp(30)
+        )
+        submit_button.bind(
+            on_press=lambda *_: setattr(submit_color, "rgba", (0.30, 0.80, 0.78, 1)),
+            on_release=lambda *_: setattr(submit_color, "rgba", ACCENT),
+        )
+        actions.add_widget(cancel_button)
+        actions.add_widget(submit_button)
+        content.add_widget(actions)
 
-        cancel_button = Button(text="Cancel", font_size=18)
-        submit_button = Button(text="Continue to Game", font_size=18)
+        popup = Popup(
+            title="",
+            separator_height=0,
+            content=content,
+            size_hint=(None, None),
+            size=(
+                min(dp(560), Window.width * 0.92),
+                min(dp(600), Window.height * 0.92),
+            ),
+            auto_dismiss=False,
+            background="",
+            background_color=(0, 0, 0, 0),
+        )
 
         def cancel_session(instance):
             popup.dismiss()
 
         def submit_session(instance):
             code = code_input.text.strip().upper()
-            category = player_type.text.strip().lower()
-            if len(code) != 3 or not code.isascii() or not code.isalpha():
-                status.text = 'Please enter exactly three letters for the player name.'
-                return
+            category = selection["category"]
             if category not in ('child', 'adult'):
                 status.text = 'Please choose Child or Adult.'
+                return
+            if len(code) != 3 or not code.isascii() or not code.isalpha():
+                status.text = 'Please enter exactly three letters for the player name.'
                 return
             popup.dismiss()
             self.launch_game_with_player_info(
@@ -570,9 +687,7 @@ class GameDetailsScreen(Screen):
 
         cancel_button.bind(on_release=cancel_session)
         submit_button.bind(on_release=submit_session)
-        actions.add_widget(cancel_button)
-        actions.add_widget(submit_button)
-        content.add_widget(actions)
+        code_input.bind(on_text_validate=submit_session)
         popup.open()
 
     def launch_game_with_player_info(self, player_type, player_code):
