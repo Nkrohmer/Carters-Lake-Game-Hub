@@ -578,12 +578,157 @@ class GameDetailsScreen(Screen):
         adult_button.bind(on_release=lambda *_: choose("adult"))
 
         # ---- Three-letter name ----
+        # This field uses the same custom onscreen-keyboard approach as
+        # the Ranger login, rather than opening the device's native keyboard.
+        keyboard_state = {"popup": None}
+
+        def open_player_keyboard():
+            existing = keyboard_state["popup"]
+            if existing is not None:
+                if not existing.parent:
+                    existing.open()
+                return
+
+            # Match the Ranger login keyboard on the Home screen.
+            key_rows = [
+                list("1234567890"),
+                list("qwertyuiop"),
+                list("asdfghjkl"),
+                list("zxcvbnm.-_"),
+            ]
+            shift_map = {
+                char: char.upper()
+                for char in "qwertyuiopasdfghjklzxcvbnm"
+            }
+            shift_map.update(dict(zip("1234567890-.", "!@#$%^&*()_ ,".replace(" ", ""))))
+            unshift_map = {value: key for key, value in shift_map.items()}
+            keyboard_state["shift"] = False
+            keyboard_state["keys"] = []
+
+            keyboard_content = BoxLayout(
+                orientation="vertical",
+                padding=dp(10),
+                spacing=dp(8),
+            )
+
+            name_display = Label(
+                text=code_input.text,
+                font_size=dp(32),
+                size_hint_y=None,
+                height=dp(55),
+            )
+            keyboard_content.add_widget(name_display)
+            code_input.bind(
+                text=lambda instance, value: setattr(name_display, "text", value)
+            )
+
+            keyboard = BoxLayout(
+                orientation="vertical",
+                spacing=dp(5),
+            )
+
+            def add_player_letter(char):
+                if char.isalpha() and char.isascii() and len(code_input.text) < 3:
+                    code_input.text = (code_input.text + char).upper()
+                code_input.cursor = (len(code_input.text), 0)
+
+            def add_key(char):
+                if char.isalpha():
+                    add_player_letter(char)
+
+            for row_keys in key_rows:
+                row = BoxLayout(spacing=dp(5))
+                for key in row_keys:
+                    key_button = Button(text=key, font_size=dp(40))
+                    key_button.bind(
+                        on_release=lambda button: add_key(button.text)
+                    )
+                    keyboard_state["keys"].append(key_button)
+                    row.add_widget(key_button)
+                keyboard.add_widget(row)
+
+            control_row = BoxLayout(spacing=dp(5))
+
+            shift_button = Button(text="Shift", font_size=dp(22))
+            space_button = Button(
+                text="Space", font_size=dp(22), size_hint_x=2
+            )
+            back_button = Button(text="Del", font_size=dp(22))
+            clear_button = Button(text="Clear", font_size=dp(22))
+
+            def toggle_player_shift(*args):
+                keyboard_state["shift"] = not keyboard_state["shift"]
+                for key_button in keyboard_state["keys"]:
+                    key_button.text = (
+                        shift_map.get(key_button.text, key_button.text)
+                        if keyboard_state["shift"]
+                        else unshift_map.get(key_button.text, key_button.text)
+                    )
+
+            def delete_player_letter(*args):
+                code_input.text = code_input.text[:-1]
+
+            def clear_player_name(*args):
+                code_input.text = ""
+
+            shift_button.bind(on_release=toggle_player_shift)
+            # Space is present to match the Home screen layout, but player
+            # names are strictly three letters, so it does not add a character.
+            space_button.bind(on_release=lambda *_: None)
+            back_button.bind(on_release=delete_player_letter)
+            clear_button.bind(on_release=clear_player_name)
+
+            for widget in (shift_button, space_button, back_button, clear_button):
+                control_row.add_widget(widget)
+
+            keyboard.add_widget(control_row)
+            keyboard_content.add_widget(keyboard)
+
+            action_row = BoxLayout(
+                size_hint_y=None,
+                height=dp(60),
+                spacing=dp(10),
+            )
+            cancel_button = Button(text="Cancel", font_size=dp(22))
+            done_button = Button(text="Done", font_size=dp(22))
+            cancel_button.bind(
+                on_release=lambda *_: keyboard_state["popup"].dismiss()
+            )
+            done_button.bind(
+                on_release=lambda *_: keyboard_state["popup"].dismiss()
+            )
+            action_row.add_widget(cancel_button)
+            action_row.add_widget(done_button)
+            keyboard_content.add_widget(action_row)
+
+            keyboard_popup = Popup(
+                title="Enter Player Name",
+                content=keyboard_content,
+                size_hint=(0.95, 0.9),
+                auto_dismiss=False,
+            )
+            keyboard_state["popup"] = keyboard_popup
+            keyboard_popup.open()
+
+        class PlayerNameInput(TextInput):
+            def __init__(self, on_tap, **kwargs):
+                super().__init__(**kwargs)
+                self.on_tap = on_tap
+
+            def on_touch_down(self, touch):
+                if self.collide_point(*touch.pos):
+                    self.on_tap()
+                    return True
+                return super().on_touch_down(touch)
+
         content.add_widget(small_caption("PLAYER NAME  (3 LETTERS)"))
         field_wrap = BoxLayout(size_hint_y=None, height=dp(72))
         field_color = add_rounded_background(field_wrap, FIELD, radius=dp(20))
-        code_input = TextInput(
+        code_input = PlayerNameInput(
+            on_tap=open_player_keyboard,
             hint_text="ABC",
             multiline=False,
+            readonly=True,
             font_size=dp(34),
             halign="center",
             background_normal="",
@@ -668,6 +813,8 @@ class GameDetailsScreen(Screen):
         )
 
         def cancel_session(instance):
+            if keyboard_state["popup"] is not None:
+                keyboard_state["popup"].dismiss()
             popup.dismiss()
 
         def submit_session(instance):
@@ -679,6 +826,8 @@ class GameDetailsScreen(Screen):
             if len(code) != 3 or not code.isascii() or not code.isalpha():
                 status.text = 'Please enter exactly three letters for the player name.'
                 return
+            if keyboard_state["popup"] is not None:
+                keyboard_state["popup"].dismiss()
             popup.dismiss()
             self.launch_game_with_player_info(
                 player_type=category,
