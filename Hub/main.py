@@ -46,7 +46,7 @@ Config.set('input', 'mouse', 'mouse,disable_multitouch')
 class CartersLakeApp(App):
 
     title = "Carters Lake Game Hub"
-    INACTIVITY_TIMEOUT = 10
+    INACTIVITY_TIMEOUT = 60
 
     def reset_inactivity_timer(self, *args):
         event = getattr(self, "_inactivity_event", None)

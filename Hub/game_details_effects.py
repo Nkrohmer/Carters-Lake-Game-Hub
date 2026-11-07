@@ -68,7 +68,7 @@ class BubbleBackdrop(Widget):
                                  for value in (cx + (px - cx) * .991, cy + (py - cy) * .991)]
 
     def advance(self, dt):
-        self.phase = (self.phase + min(dt, .1) * 1.4) % (2 * pi)
+        self.phase = (self.phase + dt * 1.4) % (20 * pi)
         self.energy = max(0, self.energy - dt * .8)
         self.redraw()
 
@@ -77,7 +77,7 @@ class BubbleBackdrop(Widget):
 
     def start(self):
         if self._event is None:
-            self._event = Clock.schedule_interval(self.advance, 1 / 24)
+            self._event = Clock.schedule_interval(self.advance, 1 / 60)
 
     def stop(self):
         if self._event is not None:
@@ -132,6 +132,7 @@ class WaterHeader(BoxLayout):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.phase = 0
+        self.float_phase = 0
         self._event = None
         self.pulse_age = 2
         self.pulse_origin = (0, 0)
@@ -163,7 +164,7 @@ class WaterHeader(BoxLayout):
         self.wave.vertices = vertices
         self.wave.indices = list(range(len(vertices) // 4))
         for index, circle in enumerate(self.floating):
-            fraction = ((self.phase * .045) + index / 8) % 1
+            fraction = (self.float_phase + index / 8) % 1
             # Keep most decorative bubbles near the sides, away from the title.
             side = .08 + .025 * sin(self.phase + index) if index % 2 else .92 + .025 * sin(self.phase + index)
             x = self.x + self.width * side
@@ -173,7 +174,8 @@ class WaterHeader(BoxLayout):
         self.pulse.circle = (*self.pulse_origin, min(1, max(0, self.pulse_age)) * dp(36))
 
     def tick(self, dt):
-        self.phase = (self.phase + min(dt, .1) * .9) % (40 * pi)
+        self.phase = (self.phase + dt * .9) % (2 * pi)
+        self.float_phase = (self.float_phase + dt * .9 * .045) % 1
         self.pulse_age += dt
         self.draw_water()
 
@@ -182,7 +184,7 @@ class WaterHeader(BoxLayout):
 
     def start(self):
         if self._event is None:
-            self._event = Clock.schedule_interval(self.tick, 1 / 24)
+            self._event = Clock.schedule_interval(self.tick, 1 / 60)
 
     def stop(self):
         if self._event is not None:
