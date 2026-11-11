@@ -33,6 +33,7 @@ from kivy.app import App
 from kivy.uix.screenmanager import ScreenManager
 from kivy.clock import Clock
 from kivy.core.window import Window
+from kivy.uix.popup import Popup
 from Screens.welcome_screen import WelcomeScreen
 from Screens.home_screen import HomeScreen
 from Screens.game_details_screen import GameDetailsScreen
@@ -58,6 +59,10 @@ class CartersLakeApp(App):
         )
 
     def return_to_welcome(self, dt):
+        for child in Window.children[:]:
+            if isinstance(child, Popup):
+                child.dismiss()
+
         if self.screen_manager.current != "welcome":
             self.screen_manager.transition.direction = "right"
             self.screen_manager.current = "welcome"
