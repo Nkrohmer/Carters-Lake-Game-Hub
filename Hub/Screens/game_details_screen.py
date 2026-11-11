@@ -591,10 +591,9 @@ class GameDetailsScreen(Screen):
 
             # Match the Ranger login keyboard on the Home screen.
             key_rows = [
-                list("1234567890"),
                 list("qwertyuiop"),
                 list("asdfghjkl"),
-                list("zxcvbnm.-_"),
+                list("zxcvbnm"),
             ]
             shift_map = {
                 char: char.upper()
