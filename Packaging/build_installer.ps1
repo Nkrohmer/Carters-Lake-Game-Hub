@@ -2,26 +2,49 @@
  Builds CartersLakeHubSetup.exe (demo). Needs internet on THIS machine only.
  Steps: isolated venv -> PyInstaller (onedir) -> Inno Setup.
  Nothing is committed or changed outside Packaging\.
+ Tool output goes to Packaging\build_logs\*.log; the console shows one status
+ line per step. On a failure the last lines of that log are printed.
 #>
 $ErrorActionPreference = "Stop"
-$pkg  = $PSScriptRoot
-$venv = Join-Path $pkg ".buildenv"
-$py   = Join-Path $venv "Scripts\python.exe"
+$pkg    = $PSScriptRoot
+$venv   = Join-Path $pkg ".buildenv"
+$py     = Join-Path $venv "Scripts\python.exe"
+$logDir = Join-Path $pkg "build_logs"
+New-Item -ItemType Directory -Force $logDir | Out-Null
+$total  = 5
+$stepNo = 0
 
-# 1. build venv
-if (-not (Test-Path $py)) {
-    Write-Host "== Creating build venv"
-    # Must be the interpreter that already has Kivy installed.
-    cmd /c "python -c ""import kivy"" >nul 2>&1"
-    if ($LASTEXITCODE -ne 0) { throw "Default 'python' has no Kivy. Activate the project Python first." }
-    $launcher = "python"
-    # Reuse the already-installed Kivy (its pinned kivy_deps are no longer on PyPI).
-    & $launcher -m venv --system-site-packages $venv
+# Runs one tool quietly: spinner + elapsed time while it works, "OK"/"FAILED" after.
+function Invoke-Step([string]$Label, [string]$Exe, [string]$ArgLine, [string]$LogName) {
+    $script:stepNo++
+    $prefix = "[{0}/{1}] {2}" -f $script:stepNo, $total, $Label
+    $out = Join-Path $logDir "$LogName.log"
+    $err = Join-Path $logDir "$LogName.err.tmp"
+    $sw  = [Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process -FilePath $Exe -ArgumentList $ArgLine -NoNewWindow -PassThru `
+         -WorkingDirectory $pkg -RedirectStandardOutput $out -RedirectStandardError $err
+    $null = $p.Handle   # keeps the handle so ExitCode is readable after exit
+    $spin = '|', '/', '-', '\'
+    $live = -not [Console]::IsOutputRedirected
+    $i = 0
+    while (-not $p.HasExited) {
+        if ($live) {
+            Write-Host ("`r{0} {1} {2,4}s" -f $prefix, $spin[$i % 4], [int]$sw.Elapsed.TotalSeconds) -NoNewline
+        }
+        $i++
+        Start-Sleep -Milliseconds 200
+    }
+    $p.WaitForExit()
+    $code = $p.ExitCode
+    if (Test-Path $err) { Get-Content $err | Add-Content $out; Remove-Item $err -Force }
+    if ($code -ne 0) {
+        Write-Host ("`r{0}  FAILED ({1}s)          " -f $prefix, [int]$sw.Elapsed.TotalSeconds) -ForegroundColor Red
+        Write-Host "---- last lines of $out ----" -ForegroundColor Red
+        Get-Content $out -Tail 25 | ForEach-Object { Write-Host $_ }
+        throw "$Label failed (exit code $code). Full log: $out"
+    }
+    Write-Host ("`r{0}  OK ({1}s)          " -f $prefix, [int]$sw.Elapsed.TotalSeconds) -ForegroundColor Green
 }
-Write-Host "== Installing build dependencies"
-& $py -m pip install --quiet --upgrade pip
-& $py -m pip install --quiet pillow pypdfium2 reportlab pyinstaller
-if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
 # Version = Packaging\version.txt (bump by hand) + build date/time (automatic).
 $version   = (Get-Content (Join-Path $pkg "version.txt") -TotalCount 1).Trim()
@@ -30,33 +53,43 @@ $stamp     = $now.ToString("yyyy-MM-dd HH:mm")
 $stampFile = $now.ToString("yyyyMMdd-HHmm")
 $env:HUB_VERSION = $version
 $env:HUB_BUILD   = $stamp
-Write-Host "== Version $version (updated $stamp)"
+Write-Host "Building Carters Lake Game Hub installer  v$version (updated $stamp)" -ForegroundColor Cyan
 
-# 2. PyInstaller
-Write-Host "== Running PyInstaller"
-Push-Location $pkg
-try {
-    & $py -m PyInstaller hub.spec --noconfirm --clean `
-        --distpath (Join-Path $pkg "dist") --workpath (Join-Path $pkg "build")
-    if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
-} finally { Pop-Location }
+# 1. build venv
+if (-not (Test-Path $py)) {
+    # Must be the interpreter that already has Kivy installed.
+    cmd /c "python -c ""import kivy"" >nul 2>&1"
+    if ($LASTEXITCODE -ne 0) { throw "Default 'python' has no Kivy. Activate the project Python first." }
+    # --system-site-packages reuses the installed Kivy (its pinned kivy_deps are no longer on PyPI).
+    Invoke-Step "Creating build environment" "python" "-m venv --system-site-packages `"$venv`"" "1_venv"
+} else {
+    $stepNo++
+    Write-Host ("[{0}/{1}] Creating build environment  already exists" -f $stepNo, $total)
+}
 
-# 3. Inno Setup
+# 2. build tools
+Invoke-Step "Installing build tools" $py "-m pip install --quiet --upgrade pip pillow pypdfium2 reportlab pyinstaller" "2_pip"
+
+# 3. PyInstaller
+Invoke-Step "Packaging Hub.exe (PyInstaller)" $py "-m PyInstaller hub.spec --noconfirm --clean --log-level WARN --distpath `"$(Join-Path $pkg 'dist')`" --workpath `"$(Join-Path $pkg 'build')`"" "3_pyinstaller"
+
+# 4. Inno Setup
 $iscc = @(
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
     "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) {
-    Write-Host "Inno Setup 6 not found. Install it, then re-run:"
+    Write-Host "Inno Setup 6 not found. Install it, then re-run:" -ForegroundColor Red
     Write-Host "    winget install JRSoftware.InnoSetup"
     exit 2
 }
-Write-Host "== Compiling installer"
-Push-Location $pkg
-try {
-    Remove-Item (Join-Path $pkg "output\*.exe") -ErrorAction SilentlyContinue
-    & $iscc "/DAppVersion=$version" "/DBuildStamp=$stamp" "/DBuildFile=$stampFile" installer.iss
-    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
-} finally { Pop-Location }
-Write-Host "Done: $(Get-ChildItem (Join-Path $pkg 'output\*.exe') | Select-Object -First 1 -ExpandProperty FullName)"
+Remove-Item (Join-Path $pkg "output\*.exe") -ErrorAction SilentlyContinue
+Invoke-Step "Building installer (Inno Setup)" $iscc "/Q /DAppVersion=$version `"/DBuildStamp=$stamp`" /DBuildFile=$stampFile installer.iss" "4_inno"
+
+# 5. result
+$stepNo++
+$exe = Get-ChildItem (Join-Path $pkg 'output\*.exe') | Select-Object -First 1
+Write-Host ("[{0}/{1}] Done" -f $stepNo, $total) -ForegroundColor Green
+Write-Host ("Installer: {0}  ({1:N1} MB)" -f $exe.FullName, ($exe.Length / 1MB))
+Write-Host "Logs: $logDir"

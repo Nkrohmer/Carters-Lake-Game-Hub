@@ -23,7 +23,14 @@ AppPublisher=Carters Lake Capstone
 DefaultDirName={sd}\CartersLakeHub
 DefaultGroupName=Carters Lake Game Hub
 PrivilegesRequired=admin
+; The packaged Hub is 64-bit Windows 10+ only; refuse anything else up front.
+MinVersion=10.0
+ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; Block a second Setup running at the same time (double-click, Update + Repair).
+SetupMutex=CartersLakeHubSetupMutex
+; Writes a Setup log to %TEMP% (Setup Log yyyy-mm-dd #nnn.txt) for debugging.
+SetupLogging=yes
 OutputDir=output
 OutputBaseFilename=CartersLakeHubSetup_v{#AppVersion}_{#BuildFile}
 Compression=lzma2
@@ -86,6 +93,7 @@ Filename: "{app}\Hub.exe"; Description: "Launch the Hub now"; WorkingDir: "{app}
 ; Runtime-created data (scores, analytics, reports) is not tracked by the installer.
 Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{app}\Documentation"
+Type: filesandordirs; Name: "{app}\Logs"
 
 [Code]
 // ---- Instructions page: user must tick a box before continuing ----
@@ -140,11 +148,24 @@ end;
 var
   RepairMode: Boolean;
 
+// Close Hub.exe (and its Exit Game overlay, which is the same exe) so its files
+// can be replaced or deleted. No /T: a game the Hub started is left running.
+procedure StopHub();
+var
+  RC: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM Hub.exe', '', SW_HIDE, ewWaitUntilTerminated, RC);
+  Sleep(1000);
+end;
+
 procedure RemoveOldProgramFiles();
 var
   Root, Name: String;
   FindRec: TFindRec;
 begin
+  // Safety: only clean a folder that really holds a Hub install.
+  if not FileExists(ExpandConstant('{app}\Hub.exe')) and
+     not DirExists(ExpandConstant('{app}\_internal')) then Exit;
   DeleteFile(ExpandConstant('{app}\Hub.exe'));
   DelTree(ExpandConstant('{app}\Documentation'), True, True, True);
   Root := ExpandConstant('{app}\_internal');
@@ -169,7 +190,16 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssInstall) and RepairMode then
+  begin
+    StopHub();
     RemoveOldProgramFiles();
+  end;
+  // Antivirus sometimes quarantines a new unsigned exe right after it is copied.
+  if (CurStep = ssPostInstall) and not FileExists(ExpandConstant('{app}\Hub.exe')) then
+    SuppressibleMsgBox(
+      'Hub.exe is missing after install. Antivirus software may have removed it.' + #13#10 +
+      'Allow it in your antivirus (or add C:\CartersLakeHub to its exclusions) and run this installer again with Repair.',
+      mbError, MB_OK, IDOK);
 end;
 
 // Build stamp ("2026-11-04 00:29") from a DisplayVersion like "0.1.0 (updated 2026-11-04 00:29)".
@@ -194,6 +224,8 @@ begin
   if not RegQueryStringValue(HKLM,
       'Software\Microsoft\Windows\CurrentVersion\Uninstall\{3E7B1C52-8A94-4F0D-B6E1-5D2C9A47F013}_is1',
       'UninstallString', UninstallString) then Exit;  // fresh install
+  // Stale registry entry (install folder was deleted by hand): treat as fresh.
+  if not FileExists(RemoveQuotes(UninstallString)) then Exit;
 
   RepairMode := True;  // existing install: always replace old program files
   if WizardSilent then Exit;
@@ -235,7 +267,8 @@ begin
       IDYES: Result := True;
       IDNO:
         begin
-          Exec(RemoveQuotes(UninstallString), '', '', SW_SHOW, ewWaitUntilTerminated, ResultCode);
+          if not Exec(RemoveQuotes(UninstallString), '', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+            MsgBox('Could not start the uninstaller. Use Windows Settings > Apps to remove Carters Lake Game Hub.', mbError, MB_OK);
           Result := False;
         end;
     else
@@ -258,6 +291,7 @@ begin
     '  - Start the Hub automatically at Windows startup' + #13#10 +
     '  - Touchscreen edge-swipe policy' + #13#10 +
     '  - Sleep / display / hibernate timeouts (restored to their previous values)' + #13#10 + #13#10 +
+    'Uninstalling also deletes the Hub''s scores, analytics and reports.' + #13#10 +
     'Your Games folder is not touched either way.',
     mbConfirmation, MB_YESNO) = IDYES;
 end;
@@ -266,13 +300,19 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;
 begin
-  if (CurUninstallStep = usUninstall) and RevertSettings then
+  if CurUninstallStep = usUninstall then
   begin
-    RegDeleteValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'CartersLakeHub');
-    RegDeleteValue(HKLM, 'SOFTWARE\Policies\Microsoft\Windows\EdgeUI', 'AllowEdgeSwipe');
-    RegDeleteKeyIfEmpty(HKLM, 'SOFTWARE\Policies\Microsoft\Windows\EdgeUI');
-    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\_internal\kiosk_power.ps1') + '" -Action restore',
-      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    StopHub();  // a running Hub would lock its files and block the delete
+    if RevertSettings then
+    begin
+      RegDeleteValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'CartersLakeHub');
+      RegDeleteValue(HKLM, 'SOFTWARE\Policies\Microsoft\Windows\EdgeUI', 'AllowEdgeSwipe');
+      RegDeleteKeyIfEmpty(HKLM, 'SOFTWARE\Policies\Microsoft\Windows\EdgeUI');
+      // The script is deleted with _internal later, so run it now (if still there).
+      if FileExists(ExpandConstant('{app}\_internal\kiosk_power.ps1')) then
+        Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+          '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\_internal\kiosk_power.ps1') + '" -Action restore',
+          '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    end;
   end;
 end;
