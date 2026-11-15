@@ -50,14 +50,16 @@ Name: "noedgeswipe"; Description: "Kiosk: disable touchscreen edge swipes (Actio
 Name: "nosleep"; Description: "Kiosk: never sleep or turn off the display"
 
 [Dirs]
-; Users can write everything under {app}: data, reports, passwords, Games.
+; Users can write everything under {app}: data (incl. reports), passwords, Games, Default Images.
 Name: "{app}"; Permissions: users-modify
 ; Games is never touched by Repair or Uninstall (not in [Files] or [UninstallDelete]).
 Name: "{app}\Documentation"
 Name: "{app}\Games"; Permissions: users-modify; Flags: uninsneveruninstall
 Name: "{app}\_internal\data"; Permissions: users-modify
 Name: "{app}\_internal\data\leaderboards"; Permissions: users-modify
-Name: "{app}\_internal\reports"; Permissions: users-modify
+Name: "{app}\_internal\data\reports"; Permissions: users-modify
+; Rangers add approved replacement artwork here from the Hub.
+Name: "{app}\_internal\assets\Default Images"; Permissions: users-modify
 
 [Files]
 Source: "dist\Hub\*"; DestDir: "{app}"; Excludes: "admin_panel_password.txt"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -158,6 +160,29 @@ begin
   Sleep(1000);
 end;
 
+// Delete everything in assets\ except the Default Images folder (Rangers add
+// artwork there; the new version's shipped images are copied back afterwards).
+procedure RemoveOldAssets(AssetsDir: String);
+var
+  Name: String;
+  FindRec: TFindRec;
+begin
+  if FindFirst(AssetsDir + '\*', FindRec) then
+  try
+    repeat
+      Name := FindRec.Name;
+      if (Name = '.') or (Name = '..') then Continue;
+      if CompareText(Name, 'Default Images') = 0 then Continue;
+      if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
+        DelTree(AssetsDir + '\' + Name, True, True, True)
+      else
+        DeleteFile(AssetsDir + '\' + Name);
+    until not FindNext(FindRec);
+  finally
+    FindClose(FindRec);
+  end;
+end;
+
 procedure RemoveOldProgramFiles();
 var
   Root, Name: String;
@@ -174,9 +199,15 @@ begin
     repeat
       Name := FindRec.Name;
       if (Name = '.') or (Name = '..') then Continue;
-      // Keep scores, analytics, reports, settings and the admin password.
-      if (CompareText(Name, 'data') = 0) or (CompareText(Name, 'reports') = 0) or
+      // Keep scores, analytics, reports (data\reports), settings and the admin password.
+      if (CompareText(Name, 'data') = 0) or
          (CompareText(Name, 'admin_panel_password.txt') = 0) then Continue;
+      // Keep Rangers' Default Images; replace the rest of assets.
+      if CompareText(Name, 'assets') = 0 then
+      begin
+        RemoveOldAssets(Root + '\assets');
+        Continue;
+      end;
       if FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0 then
         DelTree(Root + '\' + Name, True, True, True)
       else

@@ -34,13 +34,13 @@ from kivy.uix.screenmanager import ScreenManager
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.uix.popup import Popup
-from Screens.welcome_screen import WelcomeScreen
-from Screens.home_screen import HomeScreen
-from Screens.game_details_screen import GameDetailsScreen
-from Screens.admin_menu_screen import AdminMenuScreen
-from Screens.analytics_screen import AnalyticsScreen
-from Screens.settings_screen import SettingsScreen
-from tap_feedback import install_tap_feedback
+from SECTIONS.welcome.welcome_screen import WelcomeScreen
+from SECTIONS.home.home_screen import HomeScreen
+from SECTIONS.game_details.game_details_screen import GameDetailsScreen
+from SECTIONS.admin.admin_screen import AdminMenuScreen
+from SECTIONS.analytics.analytics_screen import AnalyticsScreen
+from SECTIONS.settings.settings_screen import SettingsScreen
+from core.tap_feedback import install_tap_feedback
 
 Config.set('input', 'mouse', 'mouse,disable_multitouch')
 
