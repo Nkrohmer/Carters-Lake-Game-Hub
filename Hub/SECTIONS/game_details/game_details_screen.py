@@ -1,0 +1,1092 @@
+
+# ============================================================
+# GAME DETAILS SCREEN
+# Shows game information, launches games, and tracks sessions.
+# Compatible with Windows and macOS.
+# ============================================================
+
+import ctypes
+import os
+import subprocess
+import sys
+import threading
+import uuid
+from datetime import datetime
+
+from kivy.clock import Clock
+from kivy.core.text import Label as CoreLabel
+from kivy.metrics import dp
+from kivy.core.window import Window
+from kivy.graphics import Color, RoundedRectangle
+from kivy.uix.screenmanager import Screen
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.label import Label
+from kivy.uix.widget import Widget
+from kivy.uix.button import Button
+from kivy.uix.popup import Popup
+from kivy.uix.textinput import TextInput
+from kivy.uix.spinner import Spinner
+from kivy.uix.image import AsyncImage, Image
+from kivy.uix.scrollview import ScrollView
+
+from SECTIONS.game_details.game_details_effects import BubblePanel, BubbleZoomTransition
+from SECTIONS.analytics.analytics import save_game_session
+from SECTIONS.leaderboard.leaderboard import prepare_session, session_environment, collect_result, rankings
+
+
+# ------------------------------------------------------------
+# PLATFORM SETTINGS
+# ------------------------------------------------------------
+
+IS_WINDOWS = sys.platform == "win32"
+IS_MAC = sys.platform == "darwin"
+
+# exit_overlay.py is located in the Hub folder.
+import paths
+
+EXIT_OVERLAY_SCRIPT = str(paths.EXIT_OVERLAY_SCRIPT)
+
+HUB_DIR = str(paths.HUB_DIR)
+BACKGROUND_FILE = str(paths.TEMP_BACKGROUND_BLUR)
+
+# Same look as the home screen buttons and panels.
+PANEL_COLOR = (0.10, 0.11, 0.13, 0.80)
+PANEL_COLOR_DOWN = (0.25, 0.27, 0.31, 0.90)
+PANEL_RADIUS = 8
+
+SHOW_EXIT_BUTTON_DELAY = 5
+BRING_TO_FRONT_INTERVAL = 1.0
+MAX_FRONT_ATTEMPTS = 20
+
+
+# ------------------------------------------------------------
+# WINDOWS WINDOW MANAGEMENT
+# Only initialize Windows APIs when running on Windows.
+# ------------------------------------------------------------
+
+user32 = None
+WNDENUMPROC = None
+
+if IS_WINDOWS:
+    user32 = ctypes.windll.user32
+
+    SW_SHOW = 5
+    HWND_TOP = 0
+    SWP_NOSIZE = 0x0001
+    SWP_NOMOVE = 0x0002
+    SWP_SHOWWINDOW = 0x0040
+
+    user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+    user32.ShowWindow.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+    ]
+    user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+
+    user32.GetWindowThreadProcessId.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_ulong),
+    ]
+
+    user32.SetWindowPos.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_uint,
+    ]
+
+    WNDENUMPROC = ctypes.WINFUNCTYPE(
+        ctypes.c_bool,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    )
+
+
+def find_window_for_pid(pid):
+    """Find the visible Windows window belonging to a process."""
+
+    if not IS_WINDOWS:
+        return None
+
+    found = []
+
+    def check(hwnd, lparam):
+        if user32.IsWindowVisible(hwnd):
+            owner = ctypes.c_ulong()
+
+            user32.GetWindowThreadProcessId(
+                hwnd,
+                ctypes.byref(owner),
+            )
+
+            if owner.value == pid:
+                found.append(hwnd)
+                return False
+
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(check), 0)
+
+    return found[0] if found else None
+
+
+def raise_window(hwnd):
+    """Bring a game window to the front on Windows."""
+
+    if not IS_WINDOWS or hwnd is None:
+        return
+
+    user32.ShowWindow(hwnd, SW_SHOW)
+
+    user32.SetWindowPos(
+        hwnd,
+        HWND_TOP,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+    )
+
+    user32.SetForegroundWindow(hwnd)
+
+
+# ------------------------------------------------------------
+# PANEL STYLING (matches home_screen.py)
+# ------------------------------------------------------------
+
+def add_rounded_background(widget, color, radius=PANEL_RADIUS):
+    """Draw a rounded, colored rectangle behind a widget."""
+
+    with widget.canvas.before:
+        color_instr = Color(*color)
+        rect = RoundedRectangle(
+            pos=widget.pos,
+            size=widget.size,
+            radius=[radius] if isinstance(radius, (int, float)) else radius,
+        )
+
+    def update(*args):
+        rect.pos = widget.pos
+        rect.size = widget.size
+
+    widget.bind(pos=update, size=update)
+    return color_instr
+
+
+class PanelButton(Button):
+    """Flat, dark, semi-transparent rounded button."""
+
+    def __init__(self, **kwargs):
+        radius = kwargs.pop("radius", PANEL_RADIUS)
+        kwargs.setdefault("background_normal", "")
+        kwargs.setdefault("background_down", "")
+        kwargs.setdefault("background_color", (0, 0, 0, 0))
+        kwargs.setdefault("color", (1, 1, 1, 1))
+        super().__init__(**kwargs)
+
+        self._color_instr = add_rounded_background(
+            self,
+            PANEL_COLOR,
+            radius=radius,
+        )
+        self.bind(
+            on_press=self._on_press_style,
+            on_release=self._on_release_style,
+        )
+
+    def _on_press_style(self, *args):
+        self._color_instr.rgba = PANEL_COLOR_DOWN
+
+    def _on_release_style(self, *args):
+        self._color_instr.rgba = PANEL_COLOR
+
+
+class OptionButton(PanelButton):
+    """Rounded choice button that stays highlighted while selected."""
+
+    ACCENT = (0.20, 0.68, 0.66, 1)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.selected = False
+
+    def set_selected(self, selected):
+        self.selected = selected
+        self._color_instr.rgba = self.ACCENT if selected else PANEL_COLOR
+
+    def _on_press_style(self, *args):
+        if not self.selected:
+            self._color_instr.rgba = PANEL_COLOR_DOWN
+
+    def _on_release_style(self, *args):
+        self._color_instr.rgba = self.ACCENT if self.selected else PANEL_COLOR
+
+
+# ------------------------------------------------------------
+# GAME DETAILS SCREEN
+# ------------------------------------------------------------
+
+class GameDetailsScreen(Screen):
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.current_game = None
+        self.game_running = False
+        self.game_process = None
+        self.overlay_process = None
+        self.front_attempts = 0
+
+        # Use the Home screen's background, dark translucent cards and white text.
+        add_rounded_background(self, (0.03, 0.10, 0.13, 1), radius=0)
+        backdrop_image = BACKGROUND_FILE if os.path.isfile(BACKGROUND_FILE) else os.path.join(HUB_DIR, 'assets', 'temp_background.png')
+        if os.path.isfile(backdrop_image):
+            self.add_widget(Image(source=backdrop_image, fit_mode='cover'))
+        root = BoxLayout(orientation='vertical', padding=(dp(28), dp(24)), spacing=dp(12))
+        top = BoxLayout(spacing=dp(18), size_hint_y=None, height=dp(58))
+        # No full-width dark banner; the bubble provides a unified reading surface.
+        back = PanelButton(text='< Back', size_hint_x=None, width=dp(120), font_size=dp(20), radius=dp(28))
+        back.bind(on_release=self.go_back)
+        top.add_widget(back)
+        root.add_widget(top)
+
+        self.details_columns = BoxLayout(spacing=dp(18))
+        self.game_panel = BubblePanel(orientation='vertical', padding=(dp(46), dp(40)),
+                                   spacing=dp(12), size_hint_x=.64)
+        # Title, image, description and Play all belong to the same safe interior.
+        self.game_title = Label(text='Game', font_size=dp(30), bold=True,
+                                halign='center', valign='middle', shorten=True,
+                                shorten_from='right', size_hint_y=None, height=dp(54))
+        self.game_title.bind(size=lambda label, size: setattr(label, 'text_size', size))
+        self.game_panel.add_widget(self.game_title)
+
+        self.game_image = AsyncImage(fit_mode='contain', size_hint_y=.65)
+        self.game_panel.add_widget(self.game_image)
+        about = Label(text='ABOUT THIS GAME', color=(.72, .86, .85, 1),
+                      font_size=dp(14), bold=True, size_hint_y=None, height=dp(26))
+        self.game_panel.add_widget(about)
+        self.game_description = Label(text='', color=(1, 1, 1, 1), font_size=dp(21),
+                                      halign='center', valign='middle', size_hint_y=None)
+        self.game_description.bind(size=self.update_description_text,
+            texture_size=lambda label, size: setattr(label, 'height', max(self.description_viewport.height if hasattr(self, 'description_viewport') else dp(36), size[1])))
+        description_scroll = ScrollView(do_scroll_x=False, size_hint_y=.35)
+        self.description_viewport = description_scroll
+        self._description_fit = Clock.create_trigger(self.fit_description, 0)
+        description_scroll.bind(size=self._description_fit)
+        self.game_description.bind(text=self._description_fit)
+        description_scroll.add_widget(self.game_description)
+        self.game_panel.add_widget(description_scroll)
+        play = PanelButton(text='PLAY GAME', font_size=dp(24), bold=True,
+                           size_hint_y=None, height=dp(64), radius=dp(32))
+        play.bind(on_release=self.play_game)
+        self.game_panel.add_widget(play)
+        self.details_columns.add_widget(self.game_panel)
+
+        self.leaderboard_panel = BubblePanel(phase=2, orientation='vertical', padding=(dp(46), dp(40)),
+                                          spacing=dp(12), size_hint_x=.36)
+        self.leaderboard_panel.add_widget(Label(text='LEADERBOARD', font_size=dp(24),
+            bold=True, color=(1, 1, 1, 1), size_hint_y=None, height=dp(42)))
+        self.ranking_description = Label(text='', font_size=dp(16), color=(.72, .86, .85, 1),
+                                         size_hint_y=None, height=dp(48), halign='center', valign='middle')
+        self.ranking_description.bind(size=lambda label, size: setattr(label, 'text_size', size))
+        self.leaderboard_panel.add_widget(self.ranking_description)
+        ranking_scroll = ScrollView(do_scroll_x=False)
+        self.ranking_rows = BoxLayout(orientation='vertical', spacing=dp(10), size_hint_y=None)
+        self.ranking_rows.bind(minimum_height=self.ranking_rows.setter('height'))
+        self.ranking_viewport = ranking_scroll
+        ranking_scroll.bind(height=self.resize_score_rows)
+        ranking_scroll.add_widget(self.ranking_rows)
+        self.leaderboard_panel.add_widget(ranking_scroll)
+        self.leaderboard_panel.add_widget(Label(text='Top 10 highlighted / Scroll for all saved results',
+            font_size=dp(13), color=(.72, .86, .85, 1), size_hint_y=None, height=dp(32)))
+        self.details_columns.add_widget(self.leaderboard_panel)
+        root.add_widget(self.details_columns)
+        self.add_widget(root)
+        self.bind(size=self.resize_details)
+        self.resize_details()
+
+    def resize_details(self, *args):
+        # Stack only for portrait displays; landscape kiosks show both cards together.
+        portrait = self.width < dp(850) and self.height > self.width
+        self.details_columns.orientation = 'vertical' if portrait else 'horizontal'
+        self.game_panel.size_hint_x = 1 if portrait else .64
+        self.leaderboard_panel.size_hint_x = 1 if portrait else .36
+        self.game_panel.size_hint_y = .62 if portrait else 1
+        self.leaderboard_panel.size_hint_y = .38 if portrait else 1
+        self.game_title.font_size = dp(24 if self.width < dp(1000) else 30)
+
+    def fit_description(self, *args):
+        # Fill short descriptions generously; retain reading access for very long text.
+        width = max(dp(40), self.description_viewport.width - dp(12))
+        height = max(dp(30), self.description_viewport.height - dp(8))
+        chosen = dp(16)
+        for size in range(34, 15, -1):
+            measured = CoreLabel(text=self.game_description.text, font_size=dp(size),
+                                 font_name=self.game_description.font_name,
+                                 text_size=(width, None), halign='center')
+            measured.refresh()
+            if (measured.texture.size[1] if measured.texture else 0) <= height:
+                chosen = dp(size)
+                break
+        self.game_description.font_size = chosen
+        self.game_description.text_size = (width, None)
+        self.game_description.height = max(self.description_viewport.height,
+                                           self.game_description.texture_size[1])
+
+    def refresh_leaderboard(self):
+        self.ranking_rows.clear_widgets()
+        self.ranking_description.text = ''
+        scores = []
+        try:
+            config, scores = rankings(self.current_game['folder'], limit=None)
+            if not config.get('enabled'):
+                scores = []
+        except (OSError, ValueError, TypeError, KeyError):
+            scores = []
+        if not scores:
+            message = Label(text='Leaderboards are not available at this time.', font_size=dp(21),
+                            color=(.87, .93, .92, 1), halign='center', valign='middle',
+                            size_hint_y=None, height=dp(150))
+            message.bind(size=lambda label, size: setattr(label, 'text_size', size))
+            self.ranking_rows.add_widget(message)
+            return
+        metric = config['metric']
+        timed = metric == 'completion_time_seconds'
+        rule = 'Lowest wins' if config['direction'] == 'lower' else 'Highest wins'
+        self.ranking_description.text = ('Finish time / ' if timed else 'Score / ') + rule + f' / {len(scores)} saved'
+        for place, score in enumerate(scores, start=1):
+            if place == 11:
+                self.ranking_rows.add_widget(Label(text='MORE SAVED RESULTS', color=(.72, .86, .85, 1),
+                    font_size=dp(13), size_hint_y=None, height=dp(32)))
+            value = (f"{score[metric]:,.3f}".rstrip('0').rstrip('.') + ' sec'
+                     if timed else f"{score[metric]:,}")
+            row = BoxLayout(padding=(dp(10), dp(4)), spacing=dp(10),
+                            size_hint_y=None, height=dp(64))
+            shade = (.10, .30, .32, .94) if place <= 10 else (.12, .17, .20, .88)
+            add_rounded_background(row, shade, radius=dp(10))
+            row.add_widget(Label(text=str(place).zfill(2), font_size=dp(19),
+                                 color=(.72, .86, .85, 1), size_hint_x=None, width=dp(44)))
+            player = str(score.get('player_code') or '---')
+            row.add_widget(Label(text=player, font_size=dp(19), bold=True,
+                                 color=(.87, .97, .96, 1), size_hint_x=None, width=dp(60)))
+            row.add_widget(Label(text=value, font_size=dp(23), bold=True,
+                                 color=(1, 1, 1, 1), shorten=True))
+            row.is_score_row = True
+            self.ranking_rows.add_widget(row)
+        self.resize_score_rows()
+
+    def resize_score_rows(self, *args):
+        height = max(dp(36), min(dp(64), self.ranking_viewport.height / 10 - dp(10)))
+        for row in self.ranking_rows.children:
+            if getattr(row, 'is_score_row', False):
+                row.height = height
+
+    def on_pre_enter(self, *args):
+        self.game_panel.start()
+        self.leaderboard_panel.start()
+        if self.current_game:
+            self.refresh_leaderboard()
+
+    def on_leave(self, *args):
+        self.game_panel.stop()
+        self.leaderboard_panel.stop()
+
+    # --------------------------------------------------------
+    # DISPLAY GAME INFORMATION
+    # --------------------------------------------------------
+
+    def show_game(self, game_info):
+
+        self.current_game = game_info
+        self.refresh_leaderboard()
+
+        self.game_title.text = game_info.get(
+            "name",
+            "Unknown Game",
+        )
+
+        self.game_description.text = game_info.get(
+            "description",
+            "",
+        )
+
+        image_path = game_info.get(
+            "details_image_path",
+            "",
+        )
+
+        if image_path and os.path.isfile(image_path):
+
+            print("Loading details image:", image_path)
+
+            self.game_image.source = image_path
+            self.game_image.reload()
+
+        else:
+            self.game_image.source = ""
+
+            print(
+                "Details image not found:",
+                image_path,
+            )
+
+    def update_description_text(self, label, size):
+
+        label.text_size = (
+            label.width,
+            None,
+        )
+
+    def go_back(self, button):
+        manager = self.manager
+        if manager.transition.is_active:
+            return
+        previous = manager.transition
+        transition = BubbleZoomTransition(reverse=True, duration=.48)
+
+        def restore(*args):
+            transition.unbind(on_complete=restore)
+            if manager.transition is transition:
+                manager.transition = previous
+
+        transition.bind(on_complete=restore)
+        manager.transition = transition
+        manager.current = 'home'
+
+    # --------------------------------------------------------
+    # LAUNCH GAME
+    # --------------------------------------------------------
+
+    def play_game(self, button):
+        """Collect visitor analytics before launching the selected game."""
+
+        if self.game_running:
+            print("A game is already running.")
+            return
+
+        if not self.current_game:
+            print("No game selected.")
+            return
+
+        game_name = self.current_game.get("name", "Unknown Game")
+        executable_name = self.current_game.get("executable", "")
+        game_folder = self.current_game.get("folder", "")
+
+        if not executable_name:
+            print("No executable listed for:", game_name)
+            return
+
+        executable_path = os.path.join(game_folder, executable_name)
+
+        if not os.path.isfile(executable_path):
+            print("Game executable not found:", executable_path)
+            return
+
+        # Windows .exe games cannot run natively on macOS/Linux.
+        if not IS_WINDOWS and executable_path.lower().endswith(".exe"):
+            print("Cannot launch this game on macOS/Linux:", executable_path)
+            print(
+                "This game requires Windows or a compatible "
+                "build for your operating system."
+            )
+            return
+
+        self.show_player_info_popup()
+
+    def show_player_info_popup(self):
+        """Ask for minimal player analytics before starting a game."""
+
+        MUTED = (0.72, 0.86, 0.85, 1)
+        ACCENT = OptionButton.ACCENT
+        FIELD = (0.04, 0.07, 0.09, 0.95)
+        ERROR = (1.0, 0.45, 0.42, 1)
+
+        # Card the popup content sits on (the Popup chrome itself is hidden).
+        content = BoxLayout(
+            orientation="vertical",
+            spacing=dp(14),
+            padding=(dp(32), dp(28), dp(32), dp(28)),
+        )
+        add_rounded_background(content, (0.06, 0.15, 0.18, 0.98), radius=dp(28))
+
+        def small_caption(text):
+            caption = Label(
+                text=text,
+                font_size=dp(13),
+                bold=True,
+                color=MUTED,
+                halign="left",
+                valign="bottom",
+                size_hint_y=None,
+                height=dp(22),
+            )
+            caption.bind(size=lambda lbl, size: setattr(lbl, "text_size", size))
+            return caption
+
+        # ---- Header ----
+        title = Label(
+            text="Ready to play?",
+            font_size=dp(30),
+            bold=True,
+            size_hint_y=None,
+            height=dp(44),
+        )
+        subtitle = Label(
+            text="Tell us a little about this session.",
+            font_size=dp(17),
+            color=MUTED,
+            size_hint_y=None,
+            height=dp(26),
+        )
+        content.add_widget(title)
+        content.add_widget(subtitle)
+        content.add_widget(Widget(size_hint_y=None, height=dp(4)))
+
+        # ---- Child / Adult choice ----
+        content.add_widget(small_caption("WHO IS PLAYING?"))
+        choice_row = BoxLayout(
+            spacing=dp(14), size_hint_y=None, height=dp(64)
+        )
+        child_button = OptionButton(
+            text="Child", font_size=dp(22), bold=True, radius=dp(32)
+        )
+        adult_button = OptionButton(
+            text="Adult", font_size=dp(22), bold=True, radius=dp(32)
+        )
+        choice_row.add_widget(child_button)
+        choice_row.add_widget(adult_button)
+        content.add_widget(choice_row)
+
+        selection = {"category": None}
+
+        def choose(category):
+            selection["category"] = category
+            child_button.set_selected(category == "child")
+            adult_button.set_selected(category == "adult")
+            status.text = ""
+
+        child_button.bind(on_release=lambda *_: choose("child"))
+        adult_button.bind(on_release=lambda *_: choose("adult"))
+
+        # ---- Three-letter name ----
+        # This field uses the same custom onscreen-keyboard approach as
+        # the Ranger login, rather than opening the device's native keyboard.
+        keyboard_state = {"popup": None}
+
+        def open_player_keyboard():
+            existing = keyboard_state["popup"]
+            if existing is not None:
+                if not existing.parent:
+                    existing.open()
+                return
+
+            # Match the Ranger login keyboard on the Home screen.
+            key_rows = [
+                list("qwertyuiop"),
+                list("asdfghjkl"),
+                list("zxcvbnm"),
+            ]
+            shift_map = {
+                char: char.upper()
+                for char in "qwertyuiopasdfghjklzxcvbnm"
+            }
+            shift_map.update(dict(zip("1234567890-.", "!@#$%^&*()_ ,".replace(" ", ""))))
+            unshift_map = {value: key for key, value in shift_map.items()}
+            keyboard_state["shift"] = False
+            keyboard_state["keys"] = []
+
+            keyboard_content = BoxLayout(
+                orientation="vertical",
+                padding=dp(10),
+                spacing=dp(8),
+            )
+
+            name_display = Label(
+                text=code_input.text,
+                font_size=dp(32),
+                size_hint_y=None,
+                height=dp(55),
+            )
+            keyboard_content.add_widget(name_display)
+            code_input.bind(
+                text=lambda instance, value: setattr(name_display, "text", value)
+            )
+
+            keyboard = BoxLayout(
+                orientation="vertical",
+                spacing=dp(5),
+            )
+
+            def add_player_letter(char):
+                if char.isalpha() and char.isascii() and len(code_input.text) < 3:
+                    code_input.text = (code_input.text + char).upper()
+                code_input.cursor = (len(code_input.text), 0)
+
+            def add_key(char):
+                if char.isalpha():
+                    add_player_letter(char)
+
+            for row_keys in key_rows:
+                row = BoxLayout(spacing=dp(5))
+                for key in row_keys:
+                    key_button = Button(text=key, font_size=dp(40))
+                    key_button.bind(
+                        on_release=lambda button: add_key(button.text)
+                    )
+                    keyboard_state["keys"].append(key_button)
+                    row.add_widget(key_button)
+                keyboard.add_widget(row)
+
+            control_row = BoxLayout(spacing=dp(5))
+
+            shift_button = Button(text="Shift", font_size=dp(22))
+            space_button = Button(
+                text="Space", font_size=dp(22), size_hint_x=2
+            )
+            back_button = Button(text="Del", font_size=dp(22))
+            clear_button = Button(text="Clear", font_size=dp(22))
+
+            def toggle_player_shift(*args):
+                keyboard_state["shift"] = not keyboard_state["shift"]
+                for key_button in keyboard_state["keys"]:
+                    key_button.text = (
+                        shift_map.get(key_button.text, key_button.text)
+                        if keyboard_state["shift"]
+                        else unshift_map.get(key_button.text, key_button.text)
+                    )
+
+            def delete_player_letter(*args):
+                code_input.text = code_input.text[:-1]
+
+            def clear_player_name(*args):
+                code_input.text = ""
+
+            shift_button.bind(on_release=toggle_player_shift)
+            # Space is present to match the Home screen layout, but player
+            # names are strictly three letters, so it does not add a character.
+            space_button.bind(on_release=lambda *_: None)
+            back_button.bind(on_release=delete_player_letter)
+            clear_button.bind(on_release=clear_player_name)
+
+            for widget in (shift_button, space_button, back_button, clear_button):
+                control_row.add_widget(widget)
+
+            keyboard.add_widget(control_row)
+            keyboard_content.add_widget(keyboard)
+
+            action_row = BoxLayout(
+                size_hint_y=None,
+                height=dp(60),
+                spacing=dp(10),
+            )
+            cancel_button = Button(text="Cancel", font_size=dp(22))
+            done_button = Button(text="Done", font_size=dp(22))
+            cancel_button.bind(
+                on_release=lambda *_: keyboard_state["popup"].dismiss()
+            )
+            done_button.bind(
+                on_release=lambda *_: keyboard_state["popup"].dismiss()
+            )
+            action_row.add_widget(cancel_button)
+            action_row.add_widget(done_button)
+            keyboard_content.add_widget(action_row)
+
+            keyboard_popup = Popup(
+                title="Enter Player Name",
+                content=keyboard_content,
+                size_hint=(0.95, 0.9),
+                auto_dismiss=False,
+            )
+            keyboard_state["popup"] = keyboard_popup
+            keyboard_popup.open()
+
+        class PlayerNameInput(TextInput):
+            def __init__(self, on_tap, **kwargs):
+                super().__init__(**kwargs)
+                self.on_tap = on_tap
+
+            def on_touch_down(self, touch):
+                if self.collide_point(*touch.pos):
+                    self.on_tap()
+                    return True
+                return super().on_touch_down(touch)
+
+        content.add_widget(small_caption("PLAYER NAME  (3 LETTERS)"))
+        field_wrap = BoxLayout(size_hint_y=None, height=dp(72))
+        field_color = add_rounded_background(field_wrap, FIELD, radius=dp(20))
+        code_input = PlayerNameInput(
+            on_tap=open_player_keyboard,
+            hint_text="ABC",
+            multiline=False,
+            readonly=True,
+            font_size=dp(34),
+            halign="center",
+            background_normal="",
+            background_active="",
+            background_color=(0, 0, 0, 0),
+            foreground_color=(1, 1, 1, 1),
+            hint_text_color=(1, 1, 1, 0.25),
+            cursor_color=ACCENT,
+            padding=(dp(12), dp(10), dp(12), dp(10)),
+        )
+
+        def center_text(instance, height):
+            instance.padding = (dp(12), dp(10), dp(12), dp(8))
+
+        code_input.bind(height=center_text)
+        code_input.bind(
+            text=lambda instance, value: setattr(
+                instance, "text", "".join(
+                    character for character in value.upper()
+                    if 'A' <= character <= 'Z'
+                )[:3]
+            )
+        )
+        code_input.bind(
+            focus=lambda instance, focused: setattr(
+                field_color, "rgba", (0.08, 0.20, 0.23, 1) if focused else FIELD
+            )
+        )
+        field_wrap.add_widget(code_input)
+        content.add_widget(field_wrap)
+
+        # ---- Validation message ----
+        status = Label(
+            text="",
+            font_size=dp(15),
+            color=ERROR,
+            size_hint_y=None,
+            height=dp(26),
+        )
+        content.add_widget(status)
+
+        # ---- Actions ----
+        actions = BoxLayout(
+            size_hint_y=None, height=dp(60), spacing=dp(14)
+        )
+        cancel_button = PanelButton(
+            text="Cancel", font_size=dp(19), radius=dp(30), size_hint_x=.38
+        )
+        submit_button = Button(
+            text="Continue to Game",
+            font_size=dp(20),
+            bold=True,
+            background_normal="",
+            background_down="",
+            background_color=(0, 0, 0, 0),
+            color=(0.02, 0.10, 0.12, 1),
+            size_hint_x=.62,
+        )
+        submit_color = add_rounded_background(
+            submit_button, ACCENT, radius=dp(30)
+        )
+        submit_button.bind(
+            on_press=lambda *_: setattr(submit_color, "rgba", (0.30, 0.80, 0.78, 1)),
+            on_release=lambda *_: setattr(submit_color, "rgba", ACCENT),
+        )
+        actions.add_widget(cancel_button)
+        actions.add_widget(submit_button)
+        content.add_widget(actions)
+
+        popup = Popup(
+            title="",
+            separator_height=0,
+            content=content,
+            size_hint=(None, None),
+            size=(
+                min(dp(560), Window.width * 0.92),
+                min(dp(600), Window.height * 0.92),
+            ),
+            auto_dismiss=False,
+            background="",
+            background_color=(0, 0, 0, 0),
+        )
+
+        def cancel_session(instance):
+            if keyboard_state["popup"] is not None:
+                keyboard_state["popup"].dismiss()
+            popup.dismiss()
+
+        def submit_session(instance):
+            code = code_input.text.strip().upper()
+            category = selection["category"]
+            if category not in ('child', 'adult'):
+                status.text = 'Please choose Child or Adult.'
+                return
+            if len(code) != 3 or not code.isascii() or not code.isalpha():
+                status.text = 'Please enter exactly three letters for the player name.'
+                return
+            if keyboard_state["popup"] is not None:
+                keyboard_state["popup"].dismiss()
+            popup.dismiss()
+            self.launch_game_with_player_info(
+                player_type=category,
+                player_code=code,
+            )
+
+        cancel_button.bind(on_release=cancel_session)
+        submit_button.bind(on_release=submit_session)
+        code_input.bind(on_text_validate=submit_session)
+        popup.open()
+
+    def launch_game_with_player_info(self, player_type, player_code):
+        """Launch the selected game after the visitor form is valid."""
+
+        game_name = self.current_game.get("name", "Unknown Game")
+        executable_name = self.current_game.get("executable", "")
+        game_folder = self.current_game.get("folder", "")
+        executable_path = os.path.join(game_folder, executable_name)
+
+        play_session_id = uuid.uuid4().hex
+        result_context = prepare_session(game_folder, player_code=player_code,
+                                         player_type=player_type, session_id=play_session_id)
+        start_time = datetime.now()
+
+        print("Launching game:", game_name)
+        print("Session started:", start_time)
+
+        try:
+            # Run the game from its own folder.
+            game_process = subprocess.Popen(
+                [executable_path],
+                cwd=game_folder,
+                env=session_environment(result_context),
+            )
+
+        except Exception as error:
+            print("Could not launch game:", error)
+            return
+
+        self.game_running = True
+        self.game_process = game_process
+        self.front_attempts = 0
+
+        if IS_WINDOWS:
+            try:
+                user32.AllowSetForegroundWindow(game_process.pid)
+            except Exception as error:
+                print("Could not allow game to take focus:", error)
+
+            Clock.schedule_interval(
+                self.bring_game_to_front,
+                BRING_TO_FRONT_INTERVAL,
+            )
+        else:
+            self.manager.transition.direction = "right"
+            self.manager.current = "home"
+
+        if (
+            IS_WINDOWS
+            and self.current_game.get("needsExitOverlay", False) is True
+        ):
+            Clock.schedule_once(
+                self.start_exit_overlay,
+                SHOW_EXIT_BUTTON_DELAY,
+            )
+
+        watch_thread = threading.Thread(
+            target=self.watch_game,
+            args=(
+                game_process,
+                game_name,
+                start_time,
+                player_type,
+                player_code,
+                result_context,
+                play_session_id,
+            ),
+            daemon=True,
+        )
+        watch_thread.start()
+
+    # --------------------------------------------------------
+    # KEEP GAME WINDOW IN FRONT (WINDOWS)
+    # --------------------------------------------------------
+
+    def bring_game_to_front(self, dt):
+        """Raise the game's window on Windows."""
+
+        if not IS_WINDOWS:
+            return False
+
+        if (
+            self.game_process is None
+            or self.game_process.poll() is not None
+        ):
+            return False
+
+        self.front_attempts += 1
+        in_front = False
+
+        try:
+            hwnd = find_window_for_pid(
+                self.game_process.pid,
+            )
+
+            if hwnd is not None:
+
+                if user32.GetForegroundWindow() != hwnd:
+                    raise_window(hwnd)
+
+                in_front = (
+                    user32.GetForegroundWindow() == hwnd
+                )
+
+        except Exception as error:
+            print(
+                "Could not raise game window:",
+                error,
+            )
+
+        if (
+            in_front
+            or self.front_attempts >= MAX_FRONT_ATTEMPTS
+        ):
+            self.manager.transition.direction = "right"
+            self.manager.current = "home"
+            return False
+
+        return True
+
+    # --------------------------------------------------------
+    # EXIT GAME OVERLAY (WINDOWS)
+    # --------------------------------------------------------
+
+    def start_exit_overlay(self, dt):
+
+        if not IS_WINDOWS:
+            return
+
+        if (
+            self.game_process is None
+            or self.game_process.poll() is not None
+        ):
+            return
+
+        if not os.path.isfile(EXIT_OVERLAY_SCRIPT):
+            print(
+                "Exit overlay script not found:",
+                EXIT_OVERLAY_SCRIPT,
+            )
+            return
+
+        try:
+            self.overlay_process = subprocess.Popen(
+                [
+                    sys.executable,
+                    EXIT_OVERLAY_SCRIPT,
+                    str(self.game_process.pid),
+                ]
+            )
+
+        except Exception as error:
+            print(
+                "Could not start exit overlay:",
+                error,
+            )
+
+    # --------------------------------------------------------
+    # TRACK GAME SESSION
+    # --------------------------------------------------------
+
+    def watch_game(
+        self,
+        game_process,
+        game_name,
+        start_time,
+        player_type,
+        player_code,
+        result_context=None,
+        play_session_id=None,
+    ):
+
+        game_process.wait()
+
+        end_time = datetime.now()
+
+        duration_seconds = int(
+            (end_time - start_time).total_seconds()
+        )
+
+        print("Game closed:", game_name)
+        print(
+            "Session duration:",
+            duration_seconds,
+            "seconds",
+        )
+
+        try:
+            save_game_session(
+                game_name,
+                start_time.strftime(
+                    "%Y-%m-%d %H:%M:%S"
+                ),
+                end_time.strftime(
+                    "%Y-%m-%d %H:%M:%S"
+                ),
+                duration_seconds,
+                player_type=player_type,
+                player_code=player_code,
+                session_id=play_session_id,
+            )
+
+        except Exception as error:
+            print(
+                "Could not save game session:",
+                error,
+            )
+
+        # Return only after saving the session so Analytics can read it immediately.
+        Clock.schedule_once(self.return_to_hub, 0)
+
+        # Result collection is separate from visitor analytics and cannot block launch.
+        collect_result(result_context)
+        Clock.schedule_once(self.refresh_ranger_health, 0)
+
+    def refresh_ranger_health(self, dt):
+        if self.manager.has_screen('settings'):
+            self.manager.get_screen('settings').refresh()
+        if self.manager.has_screen('admin'):
+            self.manager.get_screen('admin').refresh_library_preview()
+
+    def show_leaderboard(self, button=None):
+        self.refresh_leaderboard()
+
+    # --------------------------------------------------------
+    # RETURN TO GAME HUB
+    # --------------------------------------------------------
+
+    def return_to_hub(self, dt):
+
+        print("Returning to Game Hub.")
+
+        Clock.unschedule(self.bring_game_to_front)
+        Clock.unschedule(self.start_exit_overlay)
+
+        # Close the exit overlay if it is still running.
+        if (
+            self.overlay_process is not None
+            and self.overlay_process.poll() is None
+        ):
+            try:
+                self.overlay_process.terminate()
+            except Exception as error:
+                print(
+                    "Could not close exit overlay:",
+                    error,
+                )
+
+        self.overlay_process = None
+        self.game_process = None
+        self.game_running = False
+
+        # Restore the hub window.
+        Window.show()
+        Window.raise_window()
+
+        self.manager.transition.direction = "right"
+        self.manager.current = "home"

@@ -13,5 +13,16 @@ __pycache__/
 !/Games/**/*.png
 !/Games/**/*.gif
 
-# Live analytics written by the app at runtime
+# Runtime data written by the Hub on each machine (analytics, leaderboard scores,
+# admin lockout, settings, generated PDF reports). Never share or merge these.
 /Hub/data/
+
+# IDE settings
+.idea/
+
+# Installer build output (Packaging/build_installer.ps1)
+/Packaging/.buildenv/
+/Packaging/build/
+/Packaging/dist/
+/Packaging/output/
+/Packaging/build_logs/

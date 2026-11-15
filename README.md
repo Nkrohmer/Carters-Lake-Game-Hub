@@ -30,34 +30,47 @@ The current game-launching workflow is designed for Windows game executables. Ga
 Carters-Lake-Game-Hub/
 ├── Hub/
 │   ├── main.py
-│   ├── game_loader.py
-│   ├── game_management.py
-│   ├── hub_config.py
-│   ├── library_health.py
-│   ├── analytics.py
-│   ├── analytics_report.py
-│   ├── leaderboard.py
-│   ├── native_file_dialogs.py
-│   ├── start_animation.py
-│   ├── game_details_effects.py
-│   ├── tap_feedback.py
+│   ├── paths.py
 │   ├── exit_overlay.py
+│   ├── core/
+│   │   ├── hub_config.py
+│   │   ├── native_file_dialogs.py
+│   │   ├── tap_feedback.py
+│   │   └── ui_common.py
+│   ├── SECTIONS/
+│   │   ├── welcome/
+│   │   │   ├── welcome_screen.py
+│   │   │   └── start_animation.py
+│   │   ├── home/
+│   │   │   └── home_screen.py
+│   │   ├── game_details/
+│   │   │   ├── game_details_screen.py
+│   │   │   └── game_details_effects.py
+│   │   ├── admin/
+│   │   │   └── admin_screen.py
+│   │   ├── settings/
+│   │   │   ├── settings_screen.py
+│   │   │   ├── arrange_games.py
+│   │   │   └── kiosk_controls.py
+│   │   ├── analytics/
+│   │   │   ├── analytics_screen.py
+│   │   │   ├── analytics.py
+│   │   │   └── analytics_report.py
+│   │   ├── leaderboard/
+│   │   │   ├── leaderboard_screen.py
+│   │   │   ├── leaderboard.py
+│   │   │   ├── setup_boating_sample_scores.py
+│   │   │   └── name_boating_sample_scores.py
+│   │   └── library/
+│   │       ├── game_loader.py
+│   │       ├── game_management.py
+│   │       └── library_health.py
 │   ├── assets/
-│   ├── Default Images/
-│   ├── Screens/
-│   │   ├── welcome_screen.py
-│   │   ├── home_screen.py
-│   │   ├── game_details_screen.py
-│   │   ├── admin_menu_screen.py
-│   │   ├── analytics_screen.py
-│   │   ├── settings_screen.py
-│   │   ├── kiosk_controls.py
-│   │   ├── arrange_games.py
-│   │   └── leaderboard_settings.py
-│   ├── data/                  (local runtime data)
-│   │   ├── analytics.csv
-│   │   └── leaderboards/
-│   └── reports/               (generated PDF reports)
+│   │   └── Default Images/    (shared replacement artwork for games)
+│   └── data/                  (local runtime data; not in git)
+│       ├── analytics.csv
+│       ├── leaderboards/
+│       └── reports/           (generated PDF reports)
 ├── Games/
 │   └── each game's folder/
 │       ├── game.json
@@ -68,7 +81,6 @@ Carters-Lake-Game-Hub/
 │   ├── SETUP.md
 │   ├── VERIFICATION.md
 │   ├── requirements.txt
-│   ├── analytics.csv          (sample format)
 │   ├── setup.bat
 │   └── run.bat
 ├── Packaging/
@@ -80,11 +92,23 @@ Carters-Lake-Game-Hub/
 └── .venv/                     (created during setup; not in git)
 ```
 
-The `Hub/` folder contains the main application and its screens, supporting modules, images, and local runtime information.
+The `Hub/` folder contains the main application and its screens, supporting modules, images, and local runtime information. Its Python code is organized like this:
+
+| Location | What it holds |
+| --- | --- |
+| `Hub/main.py` | Application entry point; registers every screen |
+| `Hub/paths.py` | The one place that defines where `data/` (including `data/reports/`), `assets/` (including `assets/Default Images/`), `Games/` and the password file live. Keep it at the Hub root. |
+| `Hub/exit_overlay.py` | Separate helper process for the on-screen game exit button. The installer and `hub.spec` expect it at the Hub root. |
+| `Hub/core/` | Code shared by every section: configuration and password handling (`hub_config.py`), native file dialogs, tap feedback, and the shared Ranger look (`ui_common.py`) |
+| `Hub/SECTIONS/<section>/` | One folder per part of the Hub. Each folder holds that section's screen (`<section>_screen.py`) plus its own logic, so everything for analytics, the leaderboard, game launching and so on is in one place |
+
+Sections: `welcome`, `home`, `game_details` (game launch flow), `admin`, `settings` (library management popups), `analytics` (dashboard, session data and PDF reports), `leaderboard` (score storage, rankings and the leaderboard settings popup) and `library` (game detection, manifest edits and library health; no screen of its own).
+
+Imports use the full path, for example `from SECTIONS.analytics.analytics import load_sessions` or `from core.hub_config import get_games_directory`. Never build file locations from `__file__`; import them from `paths.py` so moving a file cannot break data or asset paths.
 
 The `Games/` folder contains the game folders that the Hub scans for valid `game.json` manifests. Large game builds and supporting files are generally excluded from Git.
 
-The `Hub/data/` folder stores locally generated analytics, Ranger lockout information, settings, and leaderboard results. The `Hub/reports/` folder is used for generated PDF reports. These are runtime files and should not be treated as source code or shared production data.
+The `Hub/data/` folder stores locally generated analytics, Ranger lockout information, settings, and leaderboard results. Generated PDF reports go in `Hub/data/reports/`. Everything under `Hub/data/` is created by use of the Hub on that machine, so it is listed in `.gitignore` and is not tracked by Git; each machine keeps its own copy and pulls never overwrite it. The `Hub/assets/Default Images/` folder holds the shared replacement artwork that Rangers can pick for games; it is tracked and ships with the installer.
 
 The `Documentation/` folder contains setup information, dependency requirements, and technical verification notes. `VERIFICATION.md` provides additional implementation details for developers.
 
@@ -125,6 +149,8 @@ When changing screen classes or filenames, update the imports and screen registr
 
 ## 4. game_loader.py
 
+**Location:** `Hub/SECTIONS/library/game_loader.py`
+
 ### Purpose and Automatic Game Detection
 
 `load_games()` scans the folders directly inside the currently configured Games directory and reads each folder's `game.json` file.
@@ -151,6 +177,8 @@ After adding or changing a game, use the available Refresh Games control or relo
 
 ## 5. home_screen.py
 
+**Location:** `Hub/SECTIONS/home/home_screen.py`
+
 ### Purpose, Game Library, and Dynamic Game Cards
 
 Creates the visitor Game Library. Valid games are displayed using their names and available thumbnail images. The library uses a scrolling card layout so additional games can be added without creating a separate screen for every game.
@@ -170,6 +198,8 @@ Selecting a game passes its loaded information to the reusable Game Details scre
 Returning to the Home screen also ends the current in-memory Ranger display session.
 
 ## 6. game_details_screen.py
+
+**Location:** `Hub/SECTIONS/game_details/game_details_screen.py` (effects: `game_details_effects.py` in the same folder)
 
 ### Purpose and Displaying Game Information
 
@@ -208,6 +238,8 @@ Duration is calculated from those timestamps in seconds. This represents the tim
 
 ## 7. analytics.py
 
+**Location:** `Hub/SECTIONS/analytics/analytics.py`
+
 ### Purpose and CSV Storage
 
 Stores visitor session information locally in:
@@ -242,7 +274,9 @@ Timestamps use the local date and time recorded by the computer. Session informa
 
 The application checks the existing CSV headings and can add newly introduced columns while preserving older records. Older records are not automatically assigned visitor categories or player codes that were never collected.
 
-## 8. admin_menu_screen.py
+## 8. admin_screen.py
+
+**Location:** `Hub/SECTIONS/admin/admin_screen.py`
 
 ### Purpose and How It Works
 
@@ -260,6 +294,8 @@ The main administrative areas include:
 The overview can be refreshed to reread session information and update the displayed library status.
 
 ## 9. analytics_screen.py
+
+**Location:** `Hub/SECTIONS/analytics/analytics_screen.py` (PDF output: `analytics_report.py` in the same folder)
 
 ### Purpose and Reading Analytics
 
@@ -287,9 +323,11 @@ The dashboard includes a PDF Report option. Rangers can preview a report and sav
 
 The report is generated from the session information available to the dashboard. The generated PDF is a separate report file and does not replace the original analytics CSV.
 
-Generated reports are stored under `Hub/reports/` by default when that location is selected.
+Generated reports are stored under `Hub/data/reports/` by default when that location is selected.
 
 ## 10. settings_screen.py
+
+**Location:** `Hub/SECTIONS/settings/settings_screen.py` (popups: `arrange_games.py`, `kiosk_controls.py` in the same folder; leaderboard popup: `Hub/SECTIONS/leaderboard/leaderboard_screen.py`)
 
 ### Purpose and Current Features
 
