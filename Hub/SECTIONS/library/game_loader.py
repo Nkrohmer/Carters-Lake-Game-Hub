@@ -112,6 +112,14 @@ def load_games(include_hidden=False, require_executable=True):
                     else ""
                 )
 
+            # Optional short looping preview clip (e.g. "Media/preview.mp4").
+            video = info.get("details_video")
+            info["details_video_path"] = (
+                str(safe_path(folder, video))
+                if isinstance(video, str) and video
+                else ""
+            )
+
             games.append(info)
 
         except (OSError, ValueError, TypeError):

@@ -68,7 +68,7 @@ if (-not (Test-Path $py)) {
 }
 
 # 2. build tools
-Invoke-Step "Installing build tools" $py "-m pip install --quiet --upgrade pip pillow pypdfium2 reportlab pyinstaller" "2_pip"
+Invoke-Step "Installing build tools" $py "-m pip install --quiet --upgrade pip pillow pypdfium2 reportlab ffpyplayer==4.5.4 pyinstaller" "2_pip"
 
 # 3. PyInstaller
 Invoke-Step "Packaging Hub.exe (PyInstaller)" $py "-m PyInstaller hub.spec --noconfirm --clean --log-level WARN --distpath `"$(Join-Path $pkg 'dist')`" --workpath `"$(Join-Path $pkg 'build')`"" "3_pyinstaller"

@@ -69,7 +69,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=kivy_deps["hiddenimports"] + [
         "exit_overlay", "tkinter", "tkinter.filedialog",
-        "pypdfium2", "reportlab", "PIL",
+        "pypdfium2", "reportlab", "PIL", "ffpyplayer",
     ],
     hookspath=hookspath(),
     runtime_hooks=runtime_hooks() + [os.path.join(PKG, "rthook_overlay.py")],

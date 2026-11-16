@@ -126,6 +126,7 @@ The current requirements include:
 
 - `kivy[base]==2.3.1`
 - `Pillow==10.4.0`
+- `ffpyplayer==4.5.4` (plays the Details page preview videos)
 - `reportlab==5.0.1`
 - `pypdfium2==5.14.0`
 
@@ -175,6 +176,7 @@ Games/
     |-- ExampleGame.exe
     |-- thumbnail.png
     |-- details.png
+    |-- preview.mp4 (optional looping preview video)
     |-- supporting files
 ```
 
@@ -205,7 +207,9 @@ Optional fields include:
 
 - `description`: A short description shown with the game.
 - `thumbnail`: The image used for the game card.
-- `details_image`: The larger image used on the game details screen. If it is not provided, the thumbnail can be used as a fallback.
+- `details_image`: The larger image used on the game details screen. If it is not provided, the thumbnail can be used as a fallback. It is not shown when a valid `details_video` exists.
+- `details_video`: A short `.mp4` that loops (muted) on the game details screen, for example `"preview.mp4"`. If the file is missing or cannot play, the details image is used instead. Use H.264 with the `yuv420p` pixel format, about 5-10 seconds at 720p. Add this field by hand; the Ranger artwork picker does not select videos.
+- `launch_args`: A list of command-line arguments passed to the game when it starts, for example `["-monitor", "1"]` for a Unity game that opens on the wrong monitor, or `["-popupwindow", "-screen-width", "{screen_width}", "-screen-height", "{screen_height}"]` for a borderless full-screen Unity window. `{screen_width}` and `{screen_height}` are replaced with the primary monitor's size.
 - `hidden`: Hides the game from the normal Game Library when set to `true`.
 - `order`: Helps determine the game's display order.
 - `needsExitOverlay`: Enables the Hub's exit overlay behavior when supported by the game.

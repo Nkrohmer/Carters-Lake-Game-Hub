@@ -116,7 +116,7 @@ Opening Details expands and fades; Back shrinks and fades. Bubble motion affects
 
 ## 4. Environment and launch
 
-The inspected development environment uses Python 3.13.15, Kivy 2.3.1, Pillow 10.4.0, ReportLab 5.0.1 and pypdfium2 5.14.0. These are observed dependency versions, not a claim that clean installation or kiosk deployment has been retested. Tcl/Tk is provided by the Python installation rather than a pip package.
+The inspected development environment uses Python 3.13.15, Kivy 2.3.1, Pillow 10.4.0, ReportLab 5.0.1, pypdfium2 5.14.0 and ffpyplayer 4.5.4 (Details page videos). These are observed dependency versions, not a claim that clean installation or kiosk deployment has been retested. Tcl/Tk is provided by the Python installation rather than a pip package.
 
 Existing `Documentation/setup.bat` searches Python 3.12, 3.13, 3.11 and 3.10, creates `.venv`, and installs `Documentation/requirements.txt`. `run.bat` launches through that environment. The main app configures a borderless Windows-sized window; unattended startup, OS lockdown and final distribution remain deployment work.
 
@@ -126,7 +126,7 @@ Earlier project notes identify a Windows 10 IoT/EloPOS kiosk with an i3-8100T, 8
 
 The default library is the project's `Games` folder. `hub_config.get_games_directory()` honors the configured directory in `Hub/data/hub_settings.json`. The loader checks direct subfolders, not a recursive tree of arbitrary executables.
 
-`game.json` must be an object with a nonblank string `name` and a valid relative `executable` path. If present, `description` must be text. Missing artwork can use a fallback and generates a health warning; a missing executable excludes the game from normal Home loading. Unsafe image paths can invalidate a manifest even if the EXE exists. `details_image` falls back to the thumbnail when omitted; a separately configured but missing details image is reported instead of silently changing configuration.
+`game.json` must be an object with a nonblank string `name` and a valid relative `executable` path. If present, `description` must be text. Missing artwork can use a fallback and generates a health warning; a missing executable excludes the game from normal Home loading. Unsafe image paths can invalidate a manifest even if the EXE exists. `details_image` falls back to the thumbnail when omitted; a separately configured but missing details image is reported instead of silently changing configuration. An optional `details_video` (a short muted looping `.mp4`, played by ffpyplayer) replaces the details image on the Details page when the file exists; if it is missing or fails to play, the image is shown and Library Health warns about a missing file. An optional `launch_args` list is passed to the game executable at launch, with `{screen_width}` and `{screen_height}` replaced by the primary monitor size.
 
 ```json
 {
@@ -134,14 +134,16 @@ The default library is the project's `Games` folder. `hub_config.get_games_direc
   "description": "Find hazards and keep lake visitors safe.",
   "executable": "LakeChallenge.exe",
   "thumbnail": "thumbnail.png",
-  "details_image": "details.gif",
+  "details_image": "details.png",
+  "details_video": "preview.mp4",
+  "launch_args": ["-monitor", "1"],
   "hidden": false,
   "order": 0,
   "needsExitOverlay": false
 }
 ```
 
-The loader adds `folder`, `installed`, `thumbnail_path` and `details_image_path` in memory. Do not persist these generated absolute paths in manifests. Paths must stay inside the game folder; absolute paths, `..` traversal and escaping links are rejected. Preserve Unity `_Data` folders, DLLs and other build files beside the EXE.
+The loader adds `folder`, `installed`, `thumbnail_path`, `details_image_path` and `details_video_path` in memory. Do not persist these generated absolute paths in manifests. Paths must stay inside the game folder; absolute paths, `..` traversal and escaping links are rejected. Preserve Unity `_Data` folders, DLLs and other build files beside the EXE.
 
 Valid nonnegative integer `order` values sort first; folder-name ordering is the stable fallback. Hidden games are omitted from Home. Ranger views request hidden games and games missing executables so repairs remain possible. Refresh Games reloads Home cards after installations or edits.
 
@@ -149,7 +151,7 @@ Valid nonnegative integer `order` values sort first; folder-name ordering is the
 
 Ranger Settings has Game Library and Library Health side by side on wide displays. Leaderboard Settings is a separate section below Game Library, not a button under every game. Edit/Hide remain side by side. The editor provides text fields, preview cards and matching artwork controls, with confirmation before save.
 
-Manifest writes use temporary files and replace-on-success. Artwork is verified, limited to 50 MB, copied to unique names in the game folder, then referenced from the manifest. Supported extensions are PNG, JPG, JPEG, GIF and BMP. Original images are retained. Native Windows dialogs select files/folders; `Hub/assets/Default Images` is a shared replacement-artwork folder opened from Directories.
+Manifest writes use temporary files and replace-on-success. Artwork is verified, limited to 50 MB, copied to unique names in the game folder, then referenced from the manifest. Supported extensions are PNG, JPG, JPEG, GIF and BMP. Original images are retained. The picker handles images only; `details_video` is edited in `game.json` by hand. Native Windows dialogs select files/folders; `Hub/assets/Default Images` is a shared replacement-artwork folder opened from Directories.
 
 The quick health preview is intentionally concise: issue, short impact and additional-issue count. Tapping a game opens full Library Health with that folder selected. Full health has a game list on the left and selected issue cards/repair controls on the right. Red means a load/start blocker; yellow means nonblocking attention, including optional leaderboard setup/results. Colors are supplemented by text. Scan readiness is not changed by optional leaderboard warnings.
 

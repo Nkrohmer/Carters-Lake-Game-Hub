@@ -3,5 +3,7 @@
     "description": "Learn about water management through an interactive dam game.",
     "executable": "Water Management - A Flowing Puzzle.exe",
     "thumbnail": "Thumbnail.jpg",
+    "launch_args": ["-monitor", "1"],
+    "details_video": "preview.mp4",
     "order": 4
 }
