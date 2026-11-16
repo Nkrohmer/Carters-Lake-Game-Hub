@@ -174,6 +174,21 @@ def inspect_library():
                     )
                     blocked = True
 
+            video = data.get("details_video")
+            if video:
+                try:
+                    if not safe_path(folder, video).is_file():
+                        issues.append(
+                            "Details video file is missing: "
+                            + str(video)
+                            + "; Details shows the image instead."
+                        )
+                except (OSError, ValueError, TypeError):
+                    issues.append(
+                        "Details video path is invalid or outside "
+                        "the game folder; Details shows the image instead."
+                    )
+
             entry["hidden"] = data.get("hidden") is True
 
             if (

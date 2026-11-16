@@ -4,6 +4,11 @@
 # ============================================================
 
 import ctypes
+import os
+
+# Details-screen preview clips use ffpyplayer (must be set before Kivy imports).
+os.environ.setdefault("KIVY_VIDEO", "ffpyplayer")
+
 from kivy.config import Config
 
 # Make the process DPI-aware so Windows reports real pixels, not scaled ones.

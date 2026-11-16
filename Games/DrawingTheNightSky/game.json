@@ -3,9 +3,11 @@
     "description": "Trace real constellations against a starry sky and learn the stories behind them.",
     "executable": "Build/DrawingTheNightSky.exe",
     "thumbnail": "Media/preview.png",
+    "details_video": "Media/preview.mp4",
     "displayName": "Drawing The Night Sky",
     "exePath": "Build/DrawingTheNightSky.exe",
     "needsDirectionalControls": false,
+    "launch_args": ["-popupwindow", "-screen-width", "{screen_width}", "-screen-height", "{screen_height}"],
     "order": 3,
     "hidden": false
 }

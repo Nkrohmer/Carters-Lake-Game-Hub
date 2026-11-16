@@ -27,6 +27,8 @@ from kivy.uix.popup import Popup
 from kivy.uix.textinput import TextInput
 from kivy.uix.spinner import Spinner
 from kivy.uix.image import AsyncImage, Image
+from kivy.uix.floatlayout import FloatLayout
+from kivy.uix.video import Video
 from kivy.uix.scrollview import ScrollView
 
 from SECTIONS.game_details.game_details_effects import BubblePanel, BubbleZoomTransition
@@ -53,6 +55,14 @@ BACKGROUND_FILE = str(paths.TEMP_BACKGROUND_BLUR)
 PANEL_COLOR = (0.10, 0.11, 0.13, 0.80)
 PANEL_COLOR_DOWN = (0.25, 0.27, 0.31, 0.90)
 PANEL_RADIUS = 8
+
+class PreviewVideo(Video):
+    """Video that does not try to load its .mp4 source as a still image
+    (Kivy's Image base class does, then logs a harmless 'Error loading')."""
+
+    def texture_update(self, *args):
+        pass
+
 
 SHOW_EXIT_BUTTON_DELAY = 5
 BRING_TO_FRONT_INTERVAL = 1.0
@@ -264,8 +274,18 @@ class GameDetailsScreen(Screen):
         self.game_title.bind(size=lambda label, size: setattr(label, 'text_size', size))
         self.game_panel.add_widget(self.game_title)
 
-        self.game_image = AsyncImage(fit_mode='contain', size_hint_y=.65)
-        self.game_panel.add_widget(self.game_image)
+        # Poster image sits underneath; the looping preview clip fades in
+        # over it once its first frame is ready (no spinner, no blank flash).
+        media = FloatLayout(size_hint_y=.65)
+        # FloatLayout only positions children that have a pos_hint.
+        self.game_image = AsyncImage(fit_mode='contain', pos_hint={'x': 0, 'y': 0})
+        media.add_widget(self.game_image)
+        self.game_video = PreviewVideo(fit_mode='contain', state='stop',
+                                options={'eos': 'loop'}, volume=0, opacity=0,
+                                pos_hint={'x': 0, 'y': 0})
+        self.game_video.bind(texture=self._video_texture_changed)
+        media.add_widget(self.game_video)
+        self.game_panel.add_widget(media)
         about = Label(text='ABOUT THIS GAME', color=(.72, .86, .85, 1),
                       font_size=dp(14), bold=True, size_hint_y=None, height=dp(26))
         self.game_panel.add_widget(about)
@@ -390,10 +410,54 @@ class GameDetailsScreen(Screen):
         self.leaderboard_panel.start()
         if self.current_game:
             self.refresh_leaderboard()
+        self.start_video()
 
     def on_leave(self, *args):
         self.game_panel.stop()
         self.leaderboard_panel.stop()
+        self.stop_video()
+
+    def _video_texture_changed(self, video, texture):
+        video.opacity = 1 if texture else 0
+
+
+    def start_video(self):
+        path = (self.current_game or {}).get('details_video_path', '')
+        self.stop_video()
+        if not path or not os.path.isfile(path):
+            return
+        try:
+            self.game_video.source = path
+            self.game_video.state = 'play'
+        except Exception as error:
+            print('Details video failed, showing image:', error)
+            self.stop_video()
+            self.game_image.opacity = 1
+            self.show_poster()
+
+    def stop_video(self):
+        try:
+            self.game_video.state = 'stop'
+            self.game_video.unload()
+            # Clear the source: re-assigning the same path later would not
+            # trigger a reload, so the clip would never play a second time.
+            self.game_video.source = ''
+        except Exception:
+            pass
+        self.game_video.opacity = 0
+
+    def has_video(self, game_info):
+        path = (game_info or {}).get('details_video_path', '')
+        return bool(path) and os.path.isfile(path)
+
+    def show_poster(self):
+        """Old details image/GIF; only used when a game has no video."""
+        image_path = (self.current_game or {}).get('details_image_path', '')
+        if image_path and os.path.isfile(image_path):
+            self.game_image.source = image_path
+            self.game_image.reload()
+        else:
+            self.game_image.source = ''
 
     # --------------------------------------------------------
     # DISPLAY GAME INFORMATION
@@ -414,25 +478,16 @@ class GameDetailsScreen(Screen):
             "",
         )
 
-        image_path = game_info.get(
-            "details_image_path",
-            "",
-        )
-
-        if image_path and os.path.isfile(image_path):
-
-            print("Loading details image:", image_path)
-
-            self.game_image.source = image_path
-            self.game_image.reload()
-
-        else:
+        # Games with a preview clip skip the old image/GIF entirely (the
+        # files stay on disk; remove "details_video" to use them again).
+        # An Image with no texture draws a solid white box, so hide it
+        # whenever the video is what we are showing.
+        if self.has_video(game_info):
             self.game_image.source = ""
-
-            print(
-                "Details image not found:",
-                image_path,
-            )
+            self.game_image.opacity = 0
+        else:
+            self.game_image.opacity = 1
+            self.show_poster()
 
     def update_description_text(self, label, size):
 
@@ -851,8 +906,21 @@ class GameDetailsScreen(Screen):
 
         try:
             # Run the game from its own folder.
+            # Optional per-game command-line flags from game.json,
+            # e.g. "launch_args": ["-popupwindow"] for Unity borderless.
+            extra_args = self.current_game.get("launch_args")
+            if not isinstance(extra_args, list):
+                extra_args = []
+            extra_args = [a for a in extra_args if isinstance(a, str) and a]
+            # {screen_width}/{screen_height} = primary monitor size in pixels.
+            if IS_WINDOWS:
+                sizes = {"{screen_width}": str(user32.GetSystemMetrics(0)),
+                         "{screen_height}": str(user32.GetSystemMetrics(1))}
+                for token, value in sizes.items():
+                    extra_args = [a.replace(token, value) for a in extra_args]
+
             game_process = subprocess.Popen(
-                [executable_path],
+                [executable_path] + extra_args,
                 cwd=game_folder,
                 env=session_environment(result_context),
             )

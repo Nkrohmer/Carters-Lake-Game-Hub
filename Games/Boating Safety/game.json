@@ -3,7 +3,7 @@
     "description": "A challenging boating simulation game.",
     "executable": "A Boating Game.exe",
     "thumbnail": "Thumbnail.jpg",
-    "details_image": "BoatingGameGif.gif",
+    "details_video": "preview.mp4",
     "order": 1,
     "hidden": false
 }

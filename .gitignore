@@ -12,6 +12,8 @@ __pycache__/
 !/Games/**/*.jpeg
 !/Games/**/*.png
 !/Games/**/*.gif
+# Short looping details-screen preview clips (small, a few hundred KB each).
+!/Games/**/preview.mp4
 
 # Runtime data written by the Hub on each machine (analytics, leaderboard scores,
 # admin lockout, settings, generated PDF reports). Never share or merge these.

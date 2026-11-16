@@ -161,7 +161,7 @@ The default Games directory is the project's `Games/` folder. Rangers can select
 
 A valid game manifest must contain a nonempty `name` and a valid relative `executable` path. The `description` field is optional, but when included it must contain text.
 
-The loader also reads the thumbnail and optional details image. If a details image is not provided, the thumbnail can be used as the fallback.
+The loader also reads the thumbnail, the optional details image, and the optional details video. If a details image is not provided, the thumbnail can be used as the fallback. If a details video is provided and the file exists, the Details page plays it instead of showing the details image; otherwise the image is used.
 
 Folders with invalid manifests, unsafe file paths, or missing required information are not loaded as normal visitor games. A missing executable prevents the game from appearing in the normal Game Library, but Ranger tools can still display the entry so it can be checked or repaired.
 
@@ -370,14 +370,14 @@ A game can launch without leaderboard integration. However, automatically record
 1. Create a new folder inside the configured Games directory.
 2. Copy the complete game build and all supporting files into that folder.
 3. Add a valid `game.json` file.
-4. Add a thumbnail image and, if needed, a separate details image.
+4. Add a thumbnail image and, if needed, a separate details image or a short looping preview video (see "Details Page Preview Videos" below).
 5. If the game will submit leaderboard results, add the required leaderboard configuration and implement the result-file submission described below.
 6. Make sure the executable and image filenames match the manifest.
 7. Use the Ranger library refresh or restart the Hub.
 8. Check the game card, Details page, visitor form, launch, game exit, automatic return, and saved session.
 9. If leaderboard integration is enabled, test both a completed result and an unfinished session.
 
-Only the game manifest and supported image files are generally tracked in Git. The executable and supporting build files must be installed separately when setting up the kiosk.
+Only the game manifest, supported image files, and each game's `preview.mp4` details video are generally tracked in Git. The executable and supporting build files must be installed separately when setting up the kiosk.
 
 ## 12. game.json Format
 
@@ -390,13 +390,15 @@ A basic game manifest can look like this:
     "executable": "NewGame.exe",
     "thumbnail": "thumbnail.jpg",
     "details_image": "details_image.jpg",
+    "details_video": "preview.mp4",
+    "launch_args": ["-popupwindow"],
     "hidden": false,
     "order": 0,
     "needsExitOverlay": false
 }
 ```
 
-The `name` and `executable` fields are required. The description, thumbnail, details image, visibility, order, and exit overlay settings provide additional information and behavior.
+The `name` and `executable` fields are required. The description, thumbnail, details image, details video, launch arguments, visibility, order, and exit overlay settings provide additional information and behavior.
 
 | Field | Purpose |
 | --- | --- |
@@ -404,12 +406,26 @@ The `name` and `executable` fields are required. The description, thumbnail, det
 | `description` | Short description displayed on the Details page |
 | `executable` | Relative path to the game's executable |
 | `thumbnail` | Relative path to the Game Library thumbnail |
-| `details_image` | Optional Details page image; can fall back to the thumbnail |
+| `details_image` | Optional Details page image; can fall back to the thumbnail. Not shown when a valid `details_video` exists |
+| `details_video` | Optional short looping `.mp4` shown on the Details page (muted, relative path) |
+| `launch_args` | Optional list of command-line arguments passed to the game, for example `["-popupwindow"]` or `["-monitor", "1"]`. `{screen_width}` and `{screen_height}` are replaced with the primary monitor's pixel size |
 | `hidden` | Hides the game from the visitor Game Library when set to `true` |
 | `order` | Controls the game's position when set to a valid nonnegative integer |
 | `needsExitOverlay` | Enables the optional exit overlay for games that need it |
 
 Paths should be relative to the game's folder. Do not use absolute paths or `..` to reference files outside the folder. Use valid JSON with double quotes and no trailing commas.
+
+### Details Page Preview Videos
+
+The Details page can play a short looping video of the game instead of a still image or animated GIF. Videos are played with `ffpyplayer`, which is listed in `Documentation/requirements.txt`. The clip is muted, starts when the page opens, and stops when the page closes. If `details_video` is missing, the file is not found, or the clip cannot play, the Details page falls back to `details_image` (or the thumbnail). Library Health warns when the file is missing.
+
+Record a clip of the game on the primary monitor and encode it small, for example:
+
+```powershell
+ffmpeg -y -f gdigrab -framerate 30 -t 8 -offset_x 0 -offset_y 0 -video_size 2560x1440 -i desktop -an -vf "scale=-2:720,fps=24" -c:v libx264 -profile:v main -crf 28 -preset slow -pix_fmt yuv420p -movflags +faststart "Games\Example Game\preview.mp4"
+```
+
+Use `-video_size` equal to the monitor's resolution. Keep clips around 5-10 seconds at 720p; each existing clip is a few hundred KB. Use H.264 with `yuv420p`, or it may not play. Name the file `preview.mp4` so Git tracks it. The Ranger artwork picker does not select videos yet; add `details_video` to `game.json` by hand.
 
 ## 13. Leaderboard Integration
 
