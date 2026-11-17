@@ -725,8 +725,7 @@ class GameDetailsScreen(Screen):
             for row_index, row_keys in enumerate(key_rows):
                 row = BoxLayout(
                     spacing=dp(7),
-                    size_hint_y=None,
-                    height=dp(148),
+                    size_hint_y=(.62),
                     padding=(dp(2), dp(1)),
                 )
 
@@ -748,8 +747,7 @@ class GameDetailsScreen(Screen):
 
             control_row = BoxLayout(
                 spacing=dp(8),
-                size_hint_y=None,
-                height=dp(148),
+                size_hint_y=(.62),
             )
 
             back_button = KeyboardKeyButton(
