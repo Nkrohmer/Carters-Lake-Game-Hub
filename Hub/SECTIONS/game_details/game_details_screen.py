@@ -721,13 +721,10 @@ class GameDetailsScreen(Screen):
                 code_input.text = ""
 
             shift_button.bind(on_release=toggle_player_shift)
-            # Space is present to match the Home screen layout, but player
-            # names are strictly three letters, so it does not add a character.
-            space_button.bind(on_release=lambda *_: None)
             back_button.bind(on_release=delete_player_letter)
             clear_button.bind(on_release=clear_player_name)
 
-            for widget in (shift_button, space_button, back_button, clear_button):
+            for widget in (shift_button, back_button, clear_button):
                 control_row.add_widget(widget)
 
             keyboard.add_widget(control_row)
