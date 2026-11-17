@@ -32,6 +32,7 @@ from kivy.uix.video import Video
 from kivy.uix.scrollview import ScrollView
 
 from SECTIONS.game_details.game_details_effects import BubblePanel, BubbleZoomTransition
+from SECTIONS.game_details.profanity_filter import is_name_blocked, display_name
 from SECTIONS.analytics.analytics import save_game_session
 from SECTIONS.leaderboard.leaderboard import prepare_session, session_environment, collect_result, rankings
 
@@ -390,7 +391,7 @@ class GameDetailsScreen(Screen):
             add_rounded_background(row, shade, radius=dp(10))
             row.add_widget(Label(text=str(place).zfill(2), font_size=dp(19),
                                  color=(.72, .86, .85, 1), size_hint_x=None, width=dp(44)))
-            player = str(score.get('player_code') or '---')
+            player = display_name(score.get('player_code'))
             row.add_widget(Label(text=player, font_size=dp(19), bold=True,
                                  color=(.87, .97, .96, 1), size_hint_x=None, width=dp(60)))
             row.add_widget(Label(text=value, font_size=dp(23), bold=True,
@@ -920,6 +921,9 @@ class GameDetailsScreen(Screen):
                 return
             if len(code) != 3 or not code.isascii() or not code.isalpha():
                 status.text = 'Please enter exactly three letters for the player name.'
+                return
+            if is_name_blocked(code):
+                status.text = 'That name is not allowed. Please choose another.'
                 return
             if keyboard_state["popup"] is not None:
                 keyboard_state["popup"].dismiss()
