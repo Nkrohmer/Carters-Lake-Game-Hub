@@ -628,8 +628,6 @@ class GameDetailsScreen(Screen):
         adult_button.bind(on_release=lambda *_: choose("adult"))
 
         # ---- Three-letter name ----
-        # This field uses the same custom onscreen-keyboard approach as
-        # the Ranger login, rather than opening the device's native keyboard.
         keyboard_state = {"popup": None}
 
         def open_player_keyboard():
@@ -641,18 +639,10 @@ class GameDetailsScreen(Screen):
 
             # Keyboard
             key_rows = [
-                list("qwertyuiop"),
-                list("asdfghjkl"),
-                list("zxcvbnm"),
+                list("QWERTYUIOP"),
+                list("ASDFGHJKL"),
+                list("ZXCVBNM"),
             ]
-            shift_map = {
-                char: char.upper()
-                for char in "qwertyuiopasdfghjklzxcvbnm"
-            }
-            shift_map.update(dict(zip("1234567890-.", "!@#$%^&*()_ ,".replace(" ", ""))))
-            unshift_map = {value: key for key, value in shift_map.items()}
-            keyboard_state["shift"] = False
-            keyboard_state["keys"] = []
 
             KEYBOARD_CARD = (0.06, 0.15, 0.18, 0.98)
             KEYBOARD_FIELD = (0.04, 0.07, 0.09, 0.98)
@@ -704,7 +694,6 @@ class GameDetailsScreen(Screen):
             )
 
             class KeyboardKeyButton(Button):
-                """Rounded keyboard key matching the player popup palette."""
 
                 def __init__(self, accent=False, **kwargs):
                     kwargs.setdefault("background_normal", "")
@@ -754,7 +743,6 @@ class GameDetailsScreen(Screen):
                     key_button.bind(
                         on_release=lambda button: add_key(button.text)
                     )
-                    keyboard_state["keys"].append(key_button)
                     row.add_widget(key_button)
                 keyboard.add_widget(row)
 
@@ -764,9 +752,6 @@ class GameDetailsScreen(Screen):
                 height=dp(148),
             )
 
-            shift_button = KeyboardKeyButton(
-                text="Shift", font_size=dp(16), accent=True
-            )
             back_button = KeyboardKeyButton(
                 text="Delete", font_size=dp(16)
             )
@@ -774,26 +759,16 @@ class GameDetailsScreen(Screen):
                 text="Clear", font_size=dp(16)
             )
 
-            def toggle_player_shift(*args):
-                keyboard_state["shift"] = not keyboard_state["shift"]
-                for key_button in keyboard_state["keys"]:
-                    key_button.text = (
-                        shift_map.get(key_button.text, key_button.text)
-                        if keyboard_state["shift"]
-                        else unshift_map.get(key_button.text, key_button.text)
-                    )
-
             def delete_player_letter(*args):
                 code_input.text = code_input.text[:-1]
 
             def clear_player_name(*args):
                 code_input.text = ""
 
-            shift_button.bind(on_release=toggle_player_shift)
             back_button.bind(on_release=delete_player_letter)
             clear_button.bind(on_release=clear_player_name)
 
-            for widget in (shift_button, back_button, clear_button):
+            for widget in (back_button, clear_button):
                 control_row.add_widget(widget)
 
             keyboard.add_widget(control_row)
