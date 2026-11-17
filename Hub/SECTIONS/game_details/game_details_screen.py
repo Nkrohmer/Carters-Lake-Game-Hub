@@ -639,7 +639,7 @@ class GameDetailsScreen(Screen):
                     existing.open()
                 return
 
-            # Match the Ranger login keyboard on the Home screen.
+            # Keyboard
             key_rows = [
                 list("qwertyuiop"),
                 list("asdfghjkl"),
@@ -654,27 +654,75 @@ class GameDetailsScreen(Screen):
             keyboard_state["shift"] = False
             keyboard_state["keys"] = []
 
+            KEYBOARD_CARD = (0.06, 0.15, 0.18, 0.98)
+            KEYBOARD_FIELD = (0.04, 0.07, 0.09, 0.98)
+            KEYBOARD_KEY = (0.10, 0.22, 0.25, 1)
+            KEYBOARD_KEY_DOWN = (0.15, 0.34, 0.36, 1)
+            KEYBOARD_MUTED = (0.72, 0.86, 0.85, 1)
+            KEYBOARD_ACCENT = OptionButton.ACCENT
+
             keyboard_content = BoxLayout(
                 orientation="vertical",
-                padding=dp(10),
-                spacing=dp(8),
+                padding=(dp(20), dp(18), dp(20), dp(18)),
+                spacing=dp(10),
+            )
+            add_rounded_background(
+                keyboard_content, KEYBOARD_CARD, radius=dp(26)
             )
 
-            name_display = Label(
-                text=code_input.text,
-                font_size=dp(32),
+            keyboard_heading = Label(
+                text="PLAYER NAME",
+                font_size=dp(26),
+                bold=True,
+                color=KEYBOARD_MUTED,
                 size_hint_y=None,
-                height=dp(55),
+                height=dp(24),
             )
-            keyboard_content.add_widget(name_display)
+            keyboard_content.add_widget(keyboard_heading)
+
+            name_wrap = BoxLayout(
+                size_hint_y=None, height=dp(62), padding=(dp(8), dp(4))
+            )
+            add_rounded_background(
+                name_wrap, KEYBOARD_FIELD, radius=dp(18)
+            )
+            name_display = Label(
+                text=code_input.text or "___",
+                font_size=dp(34),
+                bold=True,
+                color=(1, 1, 1, 1),
+            )
+            name_wrap.add_widget(name_display)
+            keyboard_content.add_widget(name_wrap)
             code_input.bind(
-                text=lambda instance, value: setattr(name_display, "text", value)
+                text=lambda instance, value: setattr(name_display, "text", value or "___")
             )
 
             keyboard = BoxLayout(
                 orientation="vertical",
-                spacing=dp(5),
+                spacing=dp(8),
             )
+
+            class KeyboardKeyButton(Button):
+                """Rounded keyboard key matching the player popup palette."""
+
+                def __init__(self, accent=False, **kwargs):
+                    kwargs.setdefault("background_normal", "")
+                    kwargs.setdefault("background_down", "")
+                    kwargs.setdefault("background_color", (0, 0, 0, 0))
+                    kwargs.setdefault("color", (1, 1, 1, 1))
+                    kwargs.setdefault("bold", True)
+                    super().__init__(**kwargs)
+                    self.accent = accent
+                    normal = KEYBOARD_ACCENT if accent else KEYBOARD_KEY
+                    pressed = (0.30, 0.80, 0.78, 1) if accent else KEYBOARD_KEY_DOWN
+                    self._key_color = add_rounded_background(
+                        self, normal, radius=dp(12)
+                    )
+                    self.bind(
+                        on_press=lambda *_: setattr(self._key_color, "rgba", pressed),
+                        on_release=lambda *_: setattr(self._key_color, "rgba", normal),
+                    )
 
             def add_player_letter(char):
                 if char.isalpha() and char.isascii() and len(code_input.text) < 3:
@@ -685,10 +733,24 @@ class GameDetailsScreen(Screen):
                 if char.isalpha():
                     add_player_letter(char)
 
-            for row_keys in key_rows:
-                row = BoxLayout(spacing=dp(5))
+            for row_index, row_keys in enumerate(key_rows):
+                row = BoxLayout(
+                    spacing=dp(7),
+                    size_hint_y=None,
+                    height=dp(148),
+                    padding=(dp(2), dp(1)),
+                )
+
+                if row_index == 1:
+                    row.padding = (dp(15), dp(1))
+                elif row_index == 2:
+                    row.padding = (dp(42), dp(1))
+
                 for key in row_keys:
-                    key_button = Button(text=key, font_size=dp(40))
+                    key_button = KeyboardKeyButton(
+                        text=key,
+                        font_size=dp(27),
+                    )
                     key_button.bind(
                         on_release=lambda button: add_key(button.text)
                     )
@@ -696,14 +758,21 @@ class GameDetailsScreen(Screen):
                     row.add_widget(key_button)
                 keyboard.add_widget(row)
 
-            control_row = BoxLayout(spacing=dp(5))
-
-            shift_button = Button(text="Shift", font_size=dp(22))
-            space_button = Button(
-                text="Space", font_size=dp(22), size_hint_x=2
+            control_row = BoxLayout(
+                spacing=dp(8),
+                size_hint_y=None,
+                height=dp(148),
             )
-            back_button = Button(text="Del", font_size=dp(22))
-            clear_button = Button(text="Clear", font_size=dp(22))
+
+            shift_button = KeyboardKeyButton(
+                text="Shift", font_size=dp(16), accent=True
+            )
+            back_button = KeyboardKeyButton(
+                text="Delete", font_size=dp(16)
+            )
+            clear_button = KeyboardKeyButton(
+                text="Clear", font_size=dp(16)
+            )
 
             def toggle_player_shift(*args):
                 keyboard_state["shift"] = not keyboard_state["shift"]
@@ -732,11 +801,15 @@ class GameDetailsScreen(Screen):
 
             action_row = BoxLayout(
                 size_hint_y=None,
-                height=dp(60),
-                spacing=dp(10),
+                height=dp(58),
+                spacing=dp(12),
             )
-            cancel_button = Button(text="Cancel", font_size=dp(22))
-            done_button = Button(text="Done", font_size=dp(22))
+            cancel_button = KeyboardKeyButton(
+                text="Cancel", font_size=dp(18)
+            )
+            done_button = KeyboardKeyButton(
+                text="Done", font_size=dp(18), accent=True
+            )
             cancel_button.bind(
                 on_release=lambda *_: keyboard_state["popup"].dismiss()
             )
@@ -748,10 +821,13 @@ class GameDetailsScreen(Screen):
             keyboard_content.add_widget(action_row)
 
             keyboard_popup = Popup(
-                title="Enter Player Name",
+                title="",
+                separator_height=0,
                 content=keyboard_content,
-                size_hint=(0.95, 0.9),
+                size_hint=(0.70, 0.60),
                 auto_dismiss=False,
+                background="",
+                background_color=(0, 0, 0, 0),
             )
             keyboard_state["popup"] = keyboard_popup
             keyboard_popup.open()
