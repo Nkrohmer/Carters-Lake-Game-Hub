@@ -55,6 +55,15 @@ UNSHIFT_MAP = {
     v: k for k, v in SHIFT_MAP.items()
 }
 
+KEYBOARD_CARD = (0.06, 0.15, 0.18, 0.98)
+KEYBOARD_FIELD = (0.04, 0.07, 0.09, 0.98)
+KEYBOARD_KEY = (0.10, 0.22, 0.25, 1)
+KEYBOARD_KEY_DOWN = (0.15, 0.34, 0.36, 1)
+KEYBOARD_KEY_DISABLED = (0.08, 0.14, 0.16, 1)
+KEYBOARD_MUTED = (0.72, 0.86, 0.85, 1)
+KEYBOARD_ACCENT = (0.20, 0.68, 0.66, 1)
+KEYBOARD_ACCENT_DOWN = (0.30, 0.80, 0.78, 1)
+
 
 def add_rounded_background(widget, color, radius=PANEL_RADIUS):
     """Draw a rounded, colored rectangle behind a widget."""
@@ -63,7 +72,7 @@ def add_rounded_background(widget, color, radius=PANEL_RADIUS):
         rect = RoundedRectangle(
             pos=widget.pos,
             size=widget.size,
-            radius=radius,
+            radius=[radius] if isinstance(radius, (int, float)) else radius,
         )
 
     def update(*args):
@@ -101,6 +110,35 @@ class PanelButton(Button):
 
     def _on_release_style(self, *args):
         self._color_instr.rgba = PANEL_COLOR
+
+
+class KeyboardKeyButton(Button):
+    """Rounded keyboard key with press feedback and an optional accent."""
+
+    def __init__(self, accent=False, **kwargs):
+        kwargs.setdefault("background_normal", "")
+        kwargs.setdefault("background_down", "")
+        kwargs.setdefault("background_color", (0, 0, 0, 0))
+        kwargs.setdefault("color", (1, 1, 1, 1))
+        kwargs.setdefault("disabled_color", (1, 1, 1, 0.35))
+        kwargs.setdefault("bold", True)
+        super().__init__(**kwargs)
+        self.accent = accent
+        self._normal = KEYBOARD_ACCENT if accent else KEYBOARD_KEY
+        self._pressed = KEYBOARD_ACCENT_DOWN if accent else KEYBOARD_KEY_DOWN
+        self._key_color = add_rounded_background(
+            self, self._normal, radius=dp(12)
+        )
+        self.bind(
+            on_press=lambda *_: setattr(self._key_color, "rgba", self._pressed),
+            on_release=lambda *_: setattr(self._key_color, "rgba", self._normal),
+            disabled=self._on_disabled,
+        )
+
+    def _on_disabled(self, instance, disabled):
+        self._key_color.rgba = (
+            KEYBOARD_KEY_DISABLED if disabled else self._normal
+        )
 
 
 class ClickableGameImage(ButtonBehavior, Image):
@@ -369,39 +407,55 @@ class HomeScreen(Screen):
 
         content = BoxLayout(
             orientation="vertical",
-            padding=10,
-            spacing=8,
+            padding=(dp(20), dp(18), dp(20), dp(18)),
+            spacing=dp(10),
         )
-
-        self.password_display = Label(
-            text="",
-            font_size=32,
-            size_hint_y=None,
-            height=55,
-        )
+        add_rounded_background(content, KEYBOARD_CARD, radius=dp(26))
 
         self.status_label = Label(
             text="Enter admin password",
-            font_size=20,
+            font_size=dp(22),
+            bold=True,
+            color=KEYBOARD_MUTED,
             size_hint_y=None,
-            height=35,
+            height=dp(30),
         )
-
         content.add_widget(self.status_label)
-        content.add_widget(self.password_display)
+
+        password_wrap = BoxLayout(
+            size_hint_y=None,
+            height=dp(62),
+            padding=(dp(8), dp(4)),
+        )
+        add_rounded_background(password_wrap, KEYBOARD_FIELD, radius=dp(18))
+        self.password_display = Label(
+            text="",
+            font_size=dp(34),
+            bold=True,
+            color=(1, 1, 1, 1),
+        )
+        password_wrap.add_widget(self.password_display)
+        content.add_widget(password_wrap)
 
         keyboard = BoxLayout(
             orientation="vertical",
-            spacing=5,
+            spacing=dp(8),
         )
 
-        for row_keys in KEY_ROWS:
-            row = BoxLayout(spacing=5)
+        for row_index, row_keys in enumerate(KEY_ROWS):
+            row = BoxLayout(
+                spacing=dp(7),
+                padding=(dp(2), dp(1)),
+            )
+
+            # Stagger the 9-key row like a real keyboard.
+            if len(row_keys) == 9:
+                row.padding = (dp(30), dp(1))
 
             for key in row_keys:
-                key_button = Button(
+                key_button = KeyboardKeyButton(
                     text=key,
-                    font_size=40,
+                    font_size=dp(27),
                 )
                 key_button.bind(
                     on_release=lambda b:
@@ -413,28 +467,28 @@ class HomeScreen(Screen):
 
             keyboard.add_widget(row)
 
-        control_row = BoxLayout(spacing=5)
+        control_row = BoxLayout(spacing=dp(8))
 
-        shift_button = Button(text="Shift", font_size=22)
+        shift_button = KeyboardKeyButton(text="Shift", font_size=dp(16))
         shift_button.bind(
             on_release=lambda b: self.toggle_shift()
         )
 
-        space_button = Button(
+        space_button = KeyboardKeyButton(
             text="Space",
-            font_size=22,
+            font_size=dp(16),
             size_hint_x=2,
         )
         space_button.bind(
             on_release=lambda b: self.type_key(" ")
         )
 
-        back_button = Button(text="Del", font_size=22)
+        back_button = KeyboardKeyButton(text="Delete", font_size=dp(16))
         back_button.bind(
             on_release=lambda b: self.backspace()
         )
 
-        clear_button = Button(text="Clear", font_size=22)
+        clear_button = KeyboardKeyButton(text="Clear", font_size=dp(16))
         clear_button.bind(
             on_release=lambda b: self.clear_entry()
         )
@@ -452,18 +506,19 @@ class HomeScreen(Screen):
 
         action_row = BoxLayout(
             size_hint_y=None,
-            height=60,
-            spacing=10,
+            height=dp(58),
+            spacing=dp(12),
         )
 
-        cancel_button = Button(text="Cancel", font_size=22)
+        cancel_button = KeyboardKeyButton(text="Cancel", font_size=dp(18))
         cancel_button.bind(
             on_release=lambda b: self.close_admin_popup()
         )
 
-        self.submit_button = Button(
+        self.submit_button = KeyboardKeyButton(
             text="Submit",
-            font_size=22,
+            font_size=dp(18),
+            accent=True,
         )
         self.submit_button.bind(
             on_release=lambda b: self.submit_password()
@@ -474,10 +529,13 @@ class HomeScreen(Screen):
         content.add_widget(action_row)
 
         self.admin_popup = Popup(
-            title="Ranger / Admin Login",
+            title="",
+            separator_height=0,
             content=content,
-            size_hint=(0.95, 0.9),
+            size_hint=(0.85, 0.88),
             auto_dismiss=False,
+            background="",
+            background_color=(0, 0, 0, 0),
         )
 
         self.admin_popup.open()
