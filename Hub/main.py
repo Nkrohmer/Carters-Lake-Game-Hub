@@ -4,6 +4,7 @@
 # ============================================================
 
 import ctypes
+import math
 import os
 
 # Details-screen preview clips use ffpyplayer (must be set before Kivy imports).
@@ -29,10 +30,22 @@ Config.set("graphics", "borderless", "1")
 Config.set("graphics", "resizable", "0")
 Config.set("graphics", "position", "custom")
 Config.set("graphics", "left", "0")
-Config.set("graphics", "width", str(screen_w))
+# Kivy multiplies the requested window size by the Windows display scale
+# (e.g. 1.5 at 150%), which made the window larger than the screen. Ask for
+# the size divided by that scale so the final window matches the screen.
+try:
+    dpi_scale = user32.GetDpiForSystem() / 96.0
+except Exception:
+    dpi_scale = 1.0
+# Round UP (and add a spare pixel when scaled): the window must fully cover the
+# monitor or Windows won't treat it as full screen and the taskbar stays visible.
+req_w = math.ceil(screen_w / dpi_scale)
+req_h = math.ceil((screen_h + 1) / dpi_scale) + (1 if dpi_scale != 1.0 else 0)
+
+Config.set("graphics", "width", str(req_w))
 # Makes window 1px larger than screen to prevent the flashing/page not updating bug when screen sharing (not relavent for deployed version)
 Config.set("graphics", "top", "-1")
-Config.set("graphics", "height", str(screen_h + 1))
+Config.set("graphics", "height", str(req_h))
 
 from kivy.app import App
 from kivy.uix.screenmanager import ScreenManager

@@ -150,13 +150,16 @@ class HomeScreen(Screen):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
+        # Sized manually (cover-style) but anchored to the LEFT edge, so on
+        # screens narrower than the art only the right side is cropped and the
+        # USACE logo (top-left, doubles as the admin button) is never cut off.
         self.background_image = Image(
             source=BACKGROUND_FILE,
-            fit_mode="cover",
-            size_hint=(1, 1),
-            pos_hint={"x": 0, "y": 0},
+            fit_mode="fill",
+            size_hint=(None, None),
         )
         self.add_widget(self.background_image)
+        self.bind(size=self.update_background, pos=self.update_background)
 
         main_layout = BoxLayout(
             orientation="vertical",
@@ -264,6 +267,7 @@ class HomeScreen(Screen):
         self.admin_button.bind(on_release=self.open_admin)
         self.admin_overlay.add_widget(self.admin_button)
 
+
         self.background_image.bind(
             pos=self.update_admin_position,
             size=self.update_admin_position,
@@ -271,6 +275,10 @@ class HomeScreen(Screen):
         self.bind(
             size=self.update_admin_position,
         )
+        # The button's size is set by size_hint after layout; re-center when it changes.
+        self.admin_button.bind(size=self.update_admin_position)
+        self.background_image.bind(texture=self.update_background)
+        Clock.schedule_once(self.update_background, 0)
         Clock.schedule_once(self.update_admin_position, 0)
 
     # Inactivity timer to return to welcome screen after 60 seconds of inactivity.
@@ -286,6 +294,19 @@ class HomeScreen(Screen):
             self.manager.transition.direction = "right"
             self.manager.current = "welcome"
     
+    def update_background(self, *args):
+        image = self.background_image
+        if not image.texture:
+            return
+        tex_w, tex_h = image.texture.size
+        if not tex_w or not tex_h or not self.width or not self.height:
+            return
+        scale = max(self.width / tex_w, self.height / tex_h)
+        width, height = tex_w * scale, tex_h * scale
+        image.size = (width, height)
+        # Left-aligned horizontally, centered vertically.
+        image.pos = (self.x, self.y - (height - self.height) / 2)
+
     def update_admin_position(self, *args):
         image = self.background_image
         button = self.admin_button
@@ -308,8 +329,8 @@ class HomeScreen(Screen):
         crop_y = (displayed_height - image.height) / 2
 
         # Use to position the button relative to the background image.
-        image_x = 0.04
-        image_y = 0.855
+        image_x = 0.0763
+        image_y = 0.904
 
         button.center_x = (
             image.x + image_x * displayed_width - crop_x
