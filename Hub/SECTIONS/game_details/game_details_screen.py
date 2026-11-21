@@ -69,6 +69,11 @@ SHOW_EXIT_BUTTON_DELAY = 5
 BRING_TO_FRONT_INTERVAL = 1.0
 MAX_FRONT_ATTEMPTS = 20
 
+# A running game is closed after this many seconds with no touch, mouse or
+# keyboard input anywhere on the machine, so the kiosk never sits on a game.
+GAME_INACTIVITY_TIMEOUT = 60
+GAME_IDLE_CHECK_INTERVAL = 5
+
 
 # ------------------------------------------------------------
 # WINDOWS WINDOW MANAGEMENT
@@ -143,6 +148,34 @@ def find_window_for_pid(pid):
     user32.EnumWindows(WNDENUMPROC(check), 0)
 
     return found[0] if found else None
+
+
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+
+
+def seconds_since_last_input():
+    """Seconds since the last touch/mouse/keyboard input system-wide (Windows).
+
+    Games are separate processes, so the Hub cannot see their input events;
+    Windows tracks the last input for the whole session. Returns 0 if unknown.
+    """
+
+    if not IS_WINDOWS:
+        return 0
+
+    try:
+        info = _LASTINPUTINFO()
+        info.cbSize = ctypes.sizeof(_LASTINPUTINFO)
+
+        if not user32.GetLastInputInfo(ctypes.byref(info)):
+            return 0
+
+        now = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+        return ((now - info.dwTime) & 0xFFFFFFFF) / 1000.0
+
+    except Exception:
+        return 0
 
 
 def raise_window(hwnd):
@@ -993,6 +1026,10 @@ class GameDetailsScreen(Screen):
                 self.bring_game_to_front,
                 BRING_TO_FRONT_INTERVAL,
             )
+            Clock.schedule_interval(
+                self.check_game_inactivity,
+                GAME_IDLE_CHECK_INTERVAL,
+            )
         else:
             self.manager.transition.direction = "right"
             self.manager.current = "home"
@@ -1069,6 +1106,43 @@ class GameDetailsScreen(Screen):
             return False
 
         return True
+
+    # --------------------------------------------------------
+    # CLOSE GAME AFTER INACTIVITY (WINDOWS)
+    # --------------------------------------------------------
+
+    def check_game_inactivity(self, dt):
+        """Close the running game after GAME_INACTIVITY_TIMEOUT idle seconds."""
+
+        if (
+            self.game_process is None
+            or self.game_process.poll() is not None
+        ):
+            return False
+
+        if seconds_since_last_input() < GAME_INACTIVITY_TIMEOUT:
+            return True
+
+        print("Game idle too long; closing it.")
+
+        try:
+            # /T also ends child processes if the exe is a launcher.
+            # watch_game() sees the exit, saves the session and returns to the hub.
+            subprocess.Popen(
+                [
+                    "taskkill",
+                    "/PID",
+                    str(self.game_process.pid),
+                    "/T",
+                    "/F",
+                ],
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except Exception as error:
+            print("Could not close idle game:", error)
+            return True
+
+        return False
 
     # --------------------------------------------------------
     # EXIT GAME OVERLAY (WINDOWS)
@@ -1183,6 +1257,7 @@ class GameDetailsScreen(Screen):
         print("Returning to Game Hub.")
 
         Clock.unschedule(self.bring_game_to_front)
+        Clock.unschedule(self.check_game_inactivity)
         Clock.unschedule(self.start_exit_overlay)
 
         # Close the exit overlay if it is still running.
