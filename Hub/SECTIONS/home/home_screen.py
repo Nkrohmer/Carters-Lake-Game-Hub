@@ -609,10 +609,8 @@ class HomeScreen(Screen):
             self.clear_entry()
             return
 
-        # Accept the old format and the new salted-hash format.
         if verify_password_entry(self.entry, password):
             # Keep the verified value in memory for the active Ranger session.
-            # Passwords on disk remain hashed after changes.
             self.manager.ranger_password = self.entry
             self.save_lockout_state(0, 0)
             self.close_admin_popup()

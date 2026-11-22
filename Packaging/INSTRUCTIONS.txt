@@ -12,6 +12,23 @@ inside the game folders.
 Tip: the "Hub Files" shortcut on the desktop opens the install folder.
 Open the Games folder from there.
 
+ADMIN (RANGER) PASSWORD - SET THIS FIRST
+
+The default admin password is:  test
+
+After installing, open the Hub, sign in to the admin panel with "test",
+and change it right away (Ranger Settings > Ranger Password > Reset /
+Change Ranger Password).
+
+If the password is forgotten or the admin panel is locked, close the Hub
+and open this file in Notepad (it is in the "Hub Files" folder, next to
+Hub.exe). The password is the only line in it, as plain text:
+
+    C:\CartersLakeHub\admin_panel_password.txt
+
+(Use your own install folder if you chose a different one.) Edit the line,
+save, and start the Hub again. Update and Repair keep the password you set.
+
 STARTING THE HUB
 
 Double-click "Launch Hub" on the desktop. Or the hub will launch automatically upon the kiosk starting up (unless disabled during install)

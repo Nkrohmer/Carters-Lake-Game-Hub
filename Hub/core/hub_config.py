@@ -145,7 +145,8 @@ def verify_password_entry(entry, stored):
         return False
 
     if not stored.startswith(HASH_PREFIX + "$"):
-        # Accept the existing plaintext password until it is changed.
+        # Plain text is the normal format (the file is meant to be hand-editable).
+        # Hashed values from older installs are still accepted below.
         return hmac.compare_digest(
             entry.encode("utf-8"),
             stored.encode("utf-8"),
@@ -277,26 +278,9 @@ def change_password(current, new, confirmation):
             )
         )
 
-    salt = os.urandom(16)
-
-    digest = hashlib.pbkdf2_hmac(
-        "sha256",
-        new.encode("utf-8"),
-        salt,
-        HASH_ITERATIONS,
-    )
-
-    record = "$".join(
-        (
-            HASH_PREFIX,
-            str(HASH_ITERATIONS),
-            salt.hex(),
-            digest.hex(),
-        )
-    )
-
-    # Only the salted hash is written. Never log the entered passwords.
+    # Stored as plain text on purpose: a Ranger who is locked out can fix it by
+    # editing admin_panel_password.txt while the Hub is closed.
     atomic_text(
         PASSWORD_FILE,
-        record + "\n",
+        new + "\n",
     )

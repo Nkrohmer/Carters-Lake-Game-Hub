@@ -63,8 +63,11 @@ Name: "{app}\_internal\assets\Default Images"; Permissions: users-modify
 
 [Files]
 Source: "dist\Hub\*"; DestDir: "{app}"; Excludes: "admin_panel_password.txt"; Flags: recursesubdirs createallsubdirs ignoreversion
-; Only on first install, so a Repair never resets a changed admin password.
-Source: "dist\Hub\_internal\admin_panel_password.txt"; DestDir: "{app}\_internal"; Flags: onlyifdoesntexist
+; The admin password file lives in the install folder next to Hub.exe so it is easy
+; to find. Only written when missing, so Update/Repair never reset a changed password.
+; An older install kept it in _internal: carry that one over first.
+Source: "{app}\_internal\admin_panel_password.txt"; DestDir: "{app}"; Flags: external onlyifdoesntexist skipifsourcedoesntexist
+Source: "dist\Hub\_internal\admin_panel_password.txt"; DestDir: "{app}"; Flags: onlyifdoesntexist
 Source: "kiosk_power.ps1"; DestDir: "{app}\_internal"; Flags: ignoreversion
 ; Developer docs: the plain-text guides plus the example files only.
 Source: "..\Documentation\*.txt"; DestDir: "{app}\Documentation"; Flags: ignoreversion skipifsourcedoesntexist
@@ -225,6 +228,10 @@ begin
     StopHub();
     RemoveOldProgramFiles();
   end;
+  // The password file now lives next to Hub.exe. Remove the old _internal copy
+  // (already carried over above) so nobody edits the wrong one.
+  if (CurStep = ssPostInstall) and FileExists(ExpandConstant('{app}\admin_panel_password.txt')) then
+    DeleteFile(ExpandConstant('{app}\_internal\admin_panel_password.txt'));
   // Antivirus sometimes quarantines a new unsigned exe right after it is copied.
   if (CurStep = ssPostInstall) and not FileExists(ExpandConstant('{app}\Hub.exe')) then
     SuppressibleMsgBox(
