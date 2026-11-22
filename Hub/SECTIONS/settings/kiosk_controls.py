@@ -564,12 +564,12 @@ class KioskControlsPopup(Popup):
             'Check the games folder in Directories, then choose Refresh Games in Ranger Settings.'))
 
     def refresh_current_password(self):
-        cached = getattr(self.owner.manager, 'ranger_password', None)
         stored = self.owner.manager.get_screen('home').read_password()
-        if cached and verify_password_entry(cached, stored):
-            self.current_password_label.text = 'Current Ranger password: ' + cached
+        if stored and not stored.startswith('pbkdf2_sha256$'):
+            self.current_password_label.text = 'Current Ranger password: ' + stored
         else:
-            self.current_password_label.text = 'Current password unavailable in this session. Return Home and sign in again to display it.'
+            # Old hashed file from an earlier install cannot be shown; changing it stores plain text.
+            self.current_password_label.text = 'Current password is stored in an old hidden format. Change it here to replace it.'
 
     def open_default_images_folder(self, button):
         """Open the shared artwork folder in Windows File Explorer."""

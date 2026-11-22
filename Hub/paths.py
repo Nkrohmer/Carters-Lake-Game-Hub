@@ -8,6 +8,7 @@ Under PyInstaller (onedir) this file's ``__file__`` resolves inside
 ``<install>\\_internal``, so HUB_DIR is ``_internal`` and the Games folder is
 ``<install>\\Games`` -- the same layout the installer already expects.
 """
+import sys
 from pathlib import Path
 
 HUB_DIR = Path(__file__).resolve().parent
@@ -22,7 +23,12 @@ DEFAULT_GAMES_DIR = HUB_DIR.parent / "Games"
 SETTINGS_FILE = DATA_DIR / "hub_settings.json"
 LOCKOUT_FILE = DATA_DIR / "admin_lockout.json"
 ANALYTICS_FILE = DATA_DIR / "analytics.csv"
-PASSWORD_FILE = HUB_DIR / "admin_panel_password.txt"
+# Installed (PyInstaller) copy sits next to Hub.exe, one level above _internal,
+# so a Ranger can find and edit it straight from the install folder. In the
+# source tree it stays beside this file.
+PASSWORD_FILE = (
+    HUB_DIR.parent if getattr(sys, "frozen", False) else HUB_DIR
+) / "admin_panel_password.txt"
 EXIT_OVERLAY_SCRIPT = HUB_DIR / "exit_overlay.py"
 
 LOGO_FILE = ASSETS_DIR / "usace_logo.png"
