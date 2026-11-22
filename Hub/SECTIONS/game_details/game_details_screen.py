@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime
 
@@ -67,7 +68,8 @@ class PreviewVideo(Video):
 
 SHOW_EXIT_BUTTON_DELAY = 5
 BRING_TO_FRONT_INTERVAL = 1.0
-MAX_FRONT_ATTEMPTS = 20
+MAX_FRONT_ATTEMPTS = 120  # seconds to wait for a slow game (30-60 s loads) to show a window
+FRONT_SETTLE_ATTEMPTS = 10  # keep re-raising this long after the window first appears
 
 # A running game is closed after this many seconds with no touch, mouse or
 # keyboard input anywhere on the machine, so the kiosk never sits on a game.
@@ -91,6 +93,9 @@ if IS_WINDOWS:
     SWP_NOSIZE = 0x0001
     SWP_NOMOVE = 0x0002
     SWP_SHOWWINDOW = 0x0040
+    HWND_TOPMOST = -1
+    VK_MENU = 0x12
+    KEYEVENTF_KEYUP = 0x0002
 
     user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
     user32.ShowWindow.argtypes = [
@@ -98,6 +103,8 @@ if IS_WINDOWS:
         ctypes.c_int,
     ]
     user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+    user32.BringWindowToTop.argtypes = [ctypes.c_void_p]
+    user32.GetWindowThreadProcessId.restype = ctypes.c_ulong
     user32.GetForegroundWindow.restype = ctypes.c_void_p
 
     user32.GetWindowThreadProcessId.argtypes = [
@@ -179,16 +186,23 @@ def seconds_since_last_input():
 
 
 def raise_window(hwnd):
-    """Bring a game window to the front on Windows."""
+    """Bring a game window above the Hub and give it focus (Windows).
+
+    Windows often refuses SetForegroundWindow from a background process, so the
+    window is also made topmost (it then stays above the Hub, which is not
+    topmost) and a tapped Alt key plus thread attachment let the focus change
+    through.
+    """
 
     if not IS_WINDOWS or hwnd is None:
         return
 
     user32.ShowWindow(hwnd, SW_SHOW)
 
+    # Topmost first: this alone keeps the game visible over the Hub.
     user32.SetWindowPos(
         hwnd,
-        HWND_TOP,
+        HWND_TOPMOST,
         0,
         0,
         0,
@@ -196,7 +210,33 @@ def raise_window(hwnd):
         SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
     )
 
-    user32.SetForegroundWindow(hwnd)
+    # A synthetic Alt press lifts the foreground lock.
+    try:
+        user32.keybd_event(VK_MENU, 0, 0, 0)
+        user32.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0)
+    except Exception:
+        pass
+
+    # Share input state with the current foreground window's thread.
+    attached = False
+    this_thread = ctypes.windll.kernel32.GetCurrentThreadId()
+    fore_thread = 0
+
+    try:
+        fore = user32.GetForegroundWindow()
+        if fore:
+            fore_thread = user32.GetWindowThreadProcessId(fore, None)
+        if fore_thread and fore_thread != this_thread:
+            attached = bool(
+                user32.AttachThreadInput(this_thread, fore_thread, True)
+            )
+
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+
+    finally:
+        if attached:
+            user32.AttachThreadInput(this_thread, fore_thread, False)
 
 
 # ------------------------------------------------------------
@@ -284,6 +324,10 @@ class GameDetailsScreen(Screen):
         self.game_process = None
         self.overlay_process = None
         self.front_attempts = 0
+        self.game_launch_time = 0
+        self.game_window_seen = None
+        self.front_went_home = False
+        self.settle_attempts = 0
 
         # Use the Home screen's background, dark translucent cards and white text.
         add_rounded_background(self, (0.03, 0.10, 0.13, 1), radius=0)
@@ -1015,12 +1059,20 @@ class GameDetailsScreen(Screen):
         self.game_running = True
         self.game_process = game_process
         self.front_attempts = 0
+        self.game_launch_time = time.time()
+        self.game_window_seen = None
+        self.front_went_home = False
+        self.settle_attempts = 0
 
         if IS_WINDOWS:
             try:
                 user32.AllowSetForegroundWindow(game_process.pid)
             except Exception as error:
                 print("Could not allow game to take focus:", error)
+
+            # Never run two copies of these timers.
+            Clock.unschedule(self.bring_game_to_front)
+            Clock.unschedule(self.check_game_inactivity)
 
             Clock.schedule_interval(
                 self.bring_game_to_front,
@@ -1083,6 +1135,9 @@ class GameDetailsScreen(Screen):
             )
 
             if hwnd is not None:
+                if self.game_window_seen is None:
+                    # The game's window now exists; the idle timer starts here.
+                    self.game_window_seen = time.time()
 
                 if user32.GetForegroundWindow() != hwnd:
                     raise_window(hwnd)
@@ -1097,15 +1152,24 @@ class GameDetailsScreen(Screen):
                 error,
             )
 
+        # Show the home screen under the game once it is in front (or we gave up waiting).
         if (
-            in_front
-            or self.front_attempts >= MAX_FRONT_ATTEMPTS
+            (in_front or self.front_attempts >= MAX_FRONT_ATTEMPTS)
+            and not self.front_went_home
         ):
+            self.front_went_home = True
             self.manager.transition.direction = "right"
             self.manager.current = "home"
-            return False
 
-        return True
+        # After the window first appears, keep re-raising for a few more
+        # seconds: games often swap a splash window for the real one.
+        if self.game_window_seen is not None:
+            self.settle_attempts += 1
+
+            if self.settle_attempts >= FRONT_SETTLE_ATTEMPTS:
+                return False
+
+        return self.front_attempts < MAX_FRONT_ATTEMPTS
 
     # --------------------------------------------------------
     # CLOSE GAME AFTER INACTIVITY (WINDOWS)
@@ -1120,7 +1184,21 @@ class GameDetailsScreen(Screen):
         ):
             return False
 
-        if seconds_since_last_input() < GAME_INACTIVITY_TIMEOUT:
+        # Loading time does not count as idle: measure from when the game's
+        # window appeared. If it never matched (e.g. a launcher that starts
+        # another process), start counting once the wait for it has ended.
+        started = self.game_window_seen
+        if started is None:
+            started = self.game_launch_time + (
+                MAX_FRONT_ATTEMPTS * BRING_TO_FRONT_INTERVAL
+            )
+
+        idle = min(
+            seconds_since_last_input(),
+            time.time() - started,
+        )
+
+        if idle < GAME_INACTIVITY_TIMEOUT:
             return True
 
         print("Game idle too long; closing it.")
@@ -1276,6 +1354,9 @@ class GameDetailsScreen(Screen):
         self.overlay_process = None
         self.game_process = None
         self.game_running = False
+        self.game_window_seen = None
+        self.front_went_home = False
+        self.settle_attempts = 0
 
         # Restore the hub window.
         Window.show()
