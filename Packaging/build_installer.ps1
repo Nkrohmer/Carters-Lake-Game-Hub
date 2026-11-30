@@ -56,12 +56,28 @@ $env:HUB_BUILD   = $stamp
 Write-Host "Building Carters Lake Game Hub installer  v$version (updated $stamp)" -ForegroundColor Cyan
 
 # 1. build venv
+# A leftover build env that can't import Kivy (made from a different Python, or
+# on another machine) is useless: throw it away and rebuild it.
+if (Test-Path $py) {
+    cmd /c "`"`"$py`" -c `"import kivy`" >nul 2>&1`""
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Existing build environment cannot import Kivy - recreating it." -ForegroundColor Yellow
+        Remove-Item -Recurse -Force $venv
+    }
+}
+# Folder holding the Kivy the Hub runs with (the active project venv, if any).
+$env:KIVY_NO_CONSOLELOG = "1"
+$hostPrefix = "$(& python -c "import sys; print(sys.prefix)" | Select-Object -Last 1)".Trim()
+$hostSite   = "$(& python -c "import kivy,os; print(os.path.dirname(os.path.dirname(kivy.__file__)))" | Select-Object -Last 1)".Trim()
+$env:HUB_HOST_PREFIX = $hostPrefix
 if (-not (Test-Path $py)) {
     # Must be the interpreter that already has Kivy installed.
     cmd /c "python -c ""import kivy"" >nul 2>&1"
     if ($LASTEXITCODE -ne 0) { throw "Default 'python' has no Kivy. Activate the project Python first." }
-    # --system-site-packages reuses the installed Kivy (its pinned kivy_deps are no longer on PyPI).
+    # --system-site-packages only exposes the BASE Python, not an active project
+    # venv, so also point the build env at the folder where Kivy really lives.
     Invoke-Step "Creating build environment" "python" "-m venv --system-site-packages `"$venv`"" "1_venv"
+    Set-Content -Path (Join-Path $venv "Lib\site-packages\hub_host.pth") -Value $hostSite -Encoding ascii
 } else {
     $stepNo++
     Write-Host ("[{0}/{1}] Creating build environment  already exists" -f $stepNo, $total)
