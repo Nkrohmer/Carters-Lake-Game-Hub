@@ -244,7 +244,7 @@ class HomeScreen(Screen):
         main_layout.add_widget(game_scroll)
 
         self.game_bubbles = []
-        self.bind(width=self.resize_game_grid)
+        self.bind(width=self.resize_game_grid, height=self.resize_game_grid)
         self.resize_game_grid()
         self.create_game_cards()
         self.add_widget(main_layout)
@@ -348,7 +348,12 @@ class HomeScreen(Screen):
         self.game_grid.cols = columns
         self.game_grid.width = width
         self.game_grid.col_default_width = card_width
-        self.game_grid.row_default_height = max(dp(380), min(dp(440), card_width * .67))
+        # Fit two rows on screen: subtract the header, screen padding/spacing,
+        # grid padding and the gap between rows, then split what's left.
+        available_height = self.height - dp(130) - dp(40) - dp(10) - dp(36) - dp(20)
+        self.game_grid.row_default_height = max(
+            dp(300), min(dp(440), available_height / 2, card_width * .67)
+        )
 
     def create_game_cards(self):
         # Dispose old animation timers before refreshing visibility or ordering.

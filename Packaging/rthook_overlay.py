@@ -9,11 +9,97 @@ import os
 import runpy
 import sys
 
+def _native_opengl_ok():
+    """True if this machine has a real OpenGL 2.0+ driver (not GDI Generic).
+
+    Creates a throwaway hidden window + GL context and reads GL_VERSION.
+    Any failure returns False so we fall back to ANGLE.
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+        opengl32 = ctypes.windll.opengl32
+
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+        ]
+        user32.GetDC.restype = wintypes.HDC
+        user32.GetDC.argtypes = [wintypes.HWND]
+        user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+        user32.DestroyWindow.argtypes = [wintypes.HWND]
+        gdi32.ChoosePixelFormat.argtypes = [wintypes.HDC, ctypes.c_void_p]
+        gdi32.SetPixelFormat.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_void_p]
+        opengl32.wglCreateContext.restype = wintypes.HANDLE
+        opengl32.wglCreateContext.argtypes = [wintypes.HDC]
+        opengl32.wglMakeCurrent.argtypes = [wintypes.HDC, wintypes.HANDLE]
+        opengl32.wglDeleteContext.argtypes = [wintypes.HANDLE]
+        opengl32.glGetString.restype = ctypes.c_char_p
+        opengl32.glGetString.argtypes = [ctypes.c_uint]
+
+        class PIXELFORMATDESCRIPTOR(ctypes.Structure):
+            _fields_ = [
+                ("nSize", wintypes.WORD), ("nVersion", wintypes.WORD),
+                ("dwFlags", wintypes.DWORD), ("iPixelType", ctypes.c_ubyte),
+                ("cColorBits", ctypes.c_ubyte), ("cRedBits", ctypes.c_ubyte),
+                ("cRedShift", ctypes.c_ubyte), ("cGreenBits", ctypes.c_ubyte),
+                ("cGreenShift", ctypes.c_ubyte), ("cBlueBits", ctypes.c_ubyte),
+                ("cBlueShift", ctypes.c_ubyte), ("cAlphaBits", ctypes.c_ubyte),
+                ("cAlphaShift", ctypes.c_ubyte), ("cAccumBits", ctypes.c_ubyte),
+                ("cAccumRedBits", ctypes.c_ubyte), ("cAccumGreenBits", ctypes.c_ubyte),
+                ("cAccumBlueBits", ctypes.c_ubyte), ("cAccumAlphaBits", ctypes.c_ubyte),
+                ("cDepthBits", ctypes.c_ubyte), ("cStencilBits", ctypes.c_ubyte),
+                ("cAuxBuffers", ctypes.c_ubyte), ("iLayerType", ctypes.c_ubyte),
+                ("bReserved", ctypes.c_ubyte), ("dwLayerMask", wintypes.DWORD),
+                ("dwVisibleMask", wintypes.DWORD), ("dwDamageMask", wintypes.DWORD),
+            ]
+
+        hwnd = user32.CreateWindowExW(0, "STATIC", "glprobe", 0, 0, 0, 1, 1,
+                                      None, None, None, None)
+        if not hwnd:
+            return False
+        hdc = user32.GetDC(hwnd)
+        ctx = None
+        try:
+            pfd = PIXELFORMATDESCRIPTOR()
+            pfd.nSize = ctypes.sizeof(PIXELFORMATDESCRIPTOR)
+            pfd.nVersion = 1
+            pfd.dwFlags = 0x25  # PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER
+            pfd.cColorBits = 32
+            pfd.cDepthBits = 24
+            fmt = gdi32.ChoosePixelFormat(hdc, ctypes.byref(pfd))
+            if not fmt or not gdi32.SetPixelFormat(hdc, fmt, ctypes.byref(pfd)):
+                return False
+            ctx = opengl32.wglCreateContext(hdc)
+            if not ctx or not opengl32.wglMakeCurrent(hdc, ctx):
+                return False
+            version = (opengl32.glGetString(0x1F02) or b"").decode("ascii", "ignore")
+            renderer = (opengl32.glGetString(0x1F01) or b"").decode("ascii", "ignore")
+            if "gdi generic" in renderer.lower():
+                return False
+            return int(version.split(".")[0]) >= 2
+        finally:
+            opengl32.wglMakeCurrent(None, None)
+            if ctx:
+                opengl32.wglDeleteContext(ctx)
+            user32.ReleaseDC(hwnd, hdc)
+            user32.DestroyWindow(hwnd)
+    except Exception:
+        return False
+
+
 if getattr(sys, "frozen", False):
-    # Use ANGLE (Direct3D) instead of native OpenGL. VMs and machines with
-    # no OpenGL driver only expose Microsoft's GL 1.1 "GDI Generic" renderer,
-    # which Kivy rejects (needs 2.0+). ANGLE works on any D3D11/WARP system.
-    os.environ.setdefault("KIVY_GL_BACKEND", "angle_sdl2")
+    # Prefer native OpenGL (looks correct on real hardware). VMs and machines
+    # with no OpenGL driver only expose Microsoft's GL 1.1 "GDI Generic"
+    # renderer, which Kivy rejects (needs 2.0+), so fall back to ANGLE
+    # (Direct3D) there. Set KIVY_GL_BACKEND yourself to override either way.
+    if "KIVY_GL_BACKEND" not in os.environ and not _native_opengl_ok():
+        os.environ["KIVY_GL_BACKEND"] = "angle_sdl2"
 
 if (
     getattr(sys, "frozen", False)
