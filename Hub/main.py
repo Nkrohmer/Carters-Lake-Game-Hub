@@ -52,6 +52,11 @@ from kivy.uix.screenmanager import ScreenManager
 from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.uix.popup import Popup
+
+# Opaque clear colour. The default is alpha 0, which leaves the framebuffer
+# partly transparent under translucent drawing; with the ANGLE backend used by
+# the packaged exe, Windows can composite that over white (washed-out look).
+Window.clearcolor = (0, 0, 0, 1)
 from SECTIONS.welcome.welcome_screen import WelcomeScreen
 from SECTIONS.home.home_screen import HomeScreen
 from SECTIONS.game_details.game_details_screen import GameDetailsScreen
