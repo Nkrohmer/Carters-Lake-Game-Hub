@@ -51,7 +51,10 @@ datas = [
 # looks under the venv prefix and finds nothing, so search both.
 import sys
 binaries = []
-for prefix in {sys.prefix, sys.base_prefix}:
+_prefixes = {sys.prefix, sys.base_prefix}
+if os.environ.get("HUB_HOST_PREFIX"):
+    _prefixes.add(os.environ["HUB_HOST_PREFIX"])  # the project .venv that holds Kivy
+for prefix in _prefixes:
     for dep in ("sdl2", "glew", "angle"):
         folder = os.path.join(prefix, "share", dep, "bin")
         if os.path.isdir(folder):
