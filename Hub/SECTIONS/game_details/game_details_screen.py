@@ -18,7 +18,7 @@ from kivy.clock import Clock
 from kivy.core.text import Label as CoreLabel
 from kivy.metrics import dp
 from kivy.core.window import Window
-from kivy.graphics import Color, RoundedRectangle
+from kivy.graphics import Color, RoundedRectangle, Line
 from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.label import Label
@@ -312,6 +312,165 @@ class OptionButton(PanelButton):
 
 
 # ------------------------------------------------------------
+# CARters LAKE GAME LOADING OVERLAY
+# ------------------------------------------------------------
+
+class LakeRipple(Widget):
+    """Subtle expanding water rings using the Home screen's lake palette."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.phase = 0.0
+        with self.canvas:
+            self.ripple_colors = [Color(.48, .86, .86, .42) for _ in range(3)]
+            self.ripple_lines = [Line(circle=(0, 0, 1), width=dp(1.6)) for _ in range(3)]
+            self.center_color = Color(.42, .82, .80, .9)
+            self.center_dot = Line(circle=(0, 0, dp(4)), width=dp(2))
+        self.bind(pos=self.redraw, size=self.redraw)
+        self._event = None
+        self.redraw()
+
+    def start(self):
+        if self._event is None:
+            self._event = Clock.schedule_interval(self.advance, 1 / 30)
+
+    def stop(self):
+        if self._event is not None:
+            self._event.cancel()
+            self._event = None
+
+    def advance(self, dt):
+        self.phase = (self.phase + dt * .48) % 1.0
+        self.redraw()
+
+    def redraw(self, *args):
+        cx, cy = self.center
+        max_radius = max(dp(12), min(self.width, self.height) * .40)
+        for index, (color, ring) in enumerate(zip(self.ripple_colors, self.ripple_lines)):
+            progress = (self.phase + index / 3.0) % 1.0
+            radius = dp(5) + progress * max_radius
+            color.a = .48 * (1.0 - progress)
+            ring.circle = (cx, cy, radius)
+        self.center_dot.circle = (cx, cy, dp(4))
+
+
+class LakeLoadingOverlay(FloatLayout):
+    """Carters Lake-themed loading overlay shown while a game starts."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.started_at = None
+        self._timer = None
+        # Track visibility separately: opacity=0 does not disable touch dispatch.
+        self._is_showing = False
+        self.opacity = 0
+        self.disabled = True
+
+        with self.canvas.before:
+            self.shade_color = Color(.015, .075, .095, .91)
+            self.shade = RoundedRectangle(pos=self.pos, size=self.size, radius=[0])
+        self.bind(pos=self._update_shade, size=self._update_shade)
+
+        self.card = BoxLayout(
+            orientation='vertical',
+            spacing=dp(8),
+            padding=(dp(28), dp(22)),
+            size_hint=(.72, .54),
+            pos_hint={'center_x': .5, 'center_y': .5},
+        )
+        with self.card.canvas.before:
+            self.card_fill_color = Color(.035, .15, .19, .98)
+            self.card_fill = RoundedRectangle(pos=self.card.pos, size=self.card.size,
+                                               radius=[dp(28)])
+            self.card_edge_color = Color(.25, .70, .72, .82)
+            self.card_edge = Line(rounded_rectangle=(0, 0, 1, 1, dp(28)), width=dp(1.35))
+        self.card.bind(pos=self._update_card, size=self._update_card)
+
+        self.ripple = LakeRipple(size_hint=(1, .38))
+        self.card.add_widget(self.ripple)
+        self.heading = Label(
+            text='GETTING YOUR GAME READY',
+            color=(.80, .96, .94, 1),
+            bold=True,
+            font_size=dp(23),
+            size_hint_y=None,
+            height=dp(38),
+            halign='center',
+            valign='middle',
+        )
+        self.heading.bind(size=lambda label, size: setattr(label, 'text_size', size))
+        self.card.add_widget(self.heading)
+        self.game_label = Label(
+            text='', color=(1, 1, 1, 1), bold=True, font_size=dp(20),
+            size_hint_y=None, height=dp(34), halign='center', valign='middle',
+        )
+        self.game_label.bind(size=lambda label, size: setattr(label, 'text_size', size))
+        self.card.add_widget(self.game_label)
+        self.wait_label = Label(
+            text='Hang tight! Your lake adventure is loading...',
+            color=(.68, .86, .86, 1), font_size=dp(16),
+            size_hint_y=None, height=dp(30), halign='center', valign='middle',
+        )
+        self.wait_label.bind(size=lambda label, size: setattr(label, 'text_size', size))
+        self.card.add_widget(self.wait_label)
+        self.elapsed_label = Label(
+            text='This may take a moment', color=(.52, .77, .78, 1),
+            font_size=dp(14), size_hint_y=None, height=dp(26),
+            halign='center', valign='middle',
+        )
+        self.elapsed_label.bind(size=lambda label, size: setattr(label, 'text_size', size))
+        self.card.add_widget(self.elapsed_label)
+        self.add_widget(self.card)
+
+    def on_touch_down(self, touch):
+        # When hidden, let touches pass through to the Game Details screen.
+        # While visible, consume touches so the launch overlay is modal.
+        return bool(self._is_showing)
+
+    def on_touch_move(self, touch):
+        return bool(self._is_showing)
+
+    def on_touch_up(self, touch):
+        return bool(self._is_showing)
+
+    def _update_shade(self, *args):
+        self.shade.pos = self.pos
+        self.shade.size = self.size
+
+    def _update_card(self, *args):
+        self.card_fill.pos = self.card.pos
+        self.card_fill.size = self.card.size
+        self.card_edge.rounded_rectangle = (*self.card.pos, *self.card.size, dp(28))
+
+    def show(self, game_name):
+        self.game_label.text = game_name or 'Your game'
+        self.elapsed_label.text = 'This may take a moment'
+        self.started_at = time.time()
+        self._is_showing = True
+        self.opacity = 1
+        self.disabled = False
+        self.ripple.start()
+        if self._timer is not None:
+            self._timer.cancel()
+        self._timer = Clock.schedule_interval(self._update_elapsed, .5)
+
+    def _update_elapsed(self, dt):
+        if self.started_at is not None:
+            elapsed = int(time.time() - self.started_at)
+            self.elapsed_label.text = f'Loading... {elapsed} seconds'
+
+    def hide(self):
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        self.ripple.stop()
+        self.started_at = None
+        self._is_showing = False
+        self.opacity = 0
+        self.disabled = True
+
+
+# ------------------------------------------------------------
 # GAME DETAILS SCREEN
 # ------------------------------------------------------------
 
@@ -404,6 +563,8 @@ class GameDetailsScreen(Screen):
         self.details_columns.add_widget(self.leaderboard_panel)
         root.add_widget(self.details_columns)
         self.add_widget(root)
+        self.loading_overlay = LakeLoadingOverlay()
+        self.add_widget(self.loading_overlay)
         self.bind(size=self.resize_details)
         self.resize_details()
 
@@ -1031,6 +1192,8 @@ class GameDetailsScreen(Screen):
         print("Launching game:", game_name)
         print("Session started:", start_time)
 
+        self.loading_overlay.show(game_name)
+
         try:
             # Run the game from its own folder.
             # Optional per-game command-line flags from game.json,
@@ -1053,6 +1216,7 @@ class GameDetailsScreen(Screen):
             )
 
         except Exception as error:
+            self.loading_overlay.hide()
             print("Could not launch game:", error)
             return
 
@@ -1083,6 +1247,7 @@ class GameDetailsScreen(Screen):
                 GAME_IDLE_CHECK_INTERVAL,
             )
         else:
+            self.loading_overlay.hide()
             self.manager.transition.direction = "right"
             self.manager.current = "home"
 
@@ -1145,6 +1310,8 @@ class GameDetailsScreen(Screen):
                 in_front = (
                     user32.GetForegroundWindow() == hwnd
                 )
+                if in_front:
+                    self.loading_overlay.hide()
 
         except Exception as error:
             print(
@@ -1158,6 +1325,7 @@ class GameDetailsScreen(Screen):
             and not self.front_went_home
         ):
             self.front_went_home = True
+            self.loading_overlay.hide()
             self.manager.transition.direction = "right"
             self.manager.current = "home"
 
@@ -1333,6 +1501,7 @@ class GameDetailsScreen(Screen):
     def return_to_hub(self, dt):
 
         print("Returning to Game Hub.")
+        self.loading_overlay.hide()
 
         Clock.unschedule(self.bring_game_to_front)
         Clock.unschedule(self.check_game_inactivity)
