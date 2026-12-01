@@ -61,6 +61,19 @@ for prefix in _prefixes:
             for name in os.listdir(folder):
                 if name.lower().endswith(".dll"):
                     binaries.append((os.path.join(folder, name), "."))
+# ffpyplayer (video previews) keeps its ffmpeg DLLs in share\ffpyplayer\ffmpeg\bin
+# and its own SDL in share\ffpyplayer\sdl\bin. Without the ffmpeg DLLs the exe
+# logs "DLL load failed while importing player" and no clip plays.
+_have = {os.path.basename(src).lower() for src, _ in binaries}
+for prefix in _prefixes:
+    for sub in (("ffmpeg", "bin"), ("sdl", "bin")):
+        folder = os.path.join(prefix, "share", "ffpyplayer", *sub)
+        if os.path.isdir(folder):
+            for name in os.listdir(folder):
+                # keep Kivy's own SDL2 DLLs when the names clash
+                if name.lower().endswith(".dll") and name.lower() not in _have:
+                    binaries.append((os.path.join(folder, name), "."))
+                    _have.add(name.lower())
 binaries = list(dict.fromkeys(binaries))
 
 kivy_deps = get_deps_all()
