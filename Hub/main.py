@@ -6,6 +6,25 @@
 import ctypes
 import math
 import os
+import sys
+
+# Only one Hub at a time (startup entry + desktop shortcut + double clicks).
+# A named mutex is held for the life of the process; a second copy sees it
+# already exists and quits before Kivy loads. Local\ = per Windows session.
+_ERROR_ALREADY_EXISTS = 183
+_instance_mutex = None
+try:
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32.CreateMutexW.restype = ctypes.c_void_p
+    _instance_mutex = _kernel32.CreateMutexW(
+        None, False, "Local\\CartersLakeGameHubSingleInstance"
+    )
+    if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:
+        sys.exit(0)
+except SystemExit:
+    raise
+except Exception:
+    pass  # never block startup because the check itself failed
 
 # Details-screen preview clips use ffpyplayer (must be set before Kivy imports).
 os.environ.setdefault("KIVY_VIDEO", "ffpyplayer")
