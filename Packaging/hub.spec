@@ -93,6 +93,13 @@ a = Analysis(
         "exit_overlay", "tkinter", "tkinter.filedialog",
         "pypdfium2", "reportlab", "PIL", "ffpyplayer",
         "kivy.core.video.video_ffpyplayer",
+        # Cython modules ffpyplayer imports at runtime; PyInstaller can't see
+        # them ("No module named 'ffpyplayer.player.queue'" otherwise).
+        "ffpyplayer.pic", "ffpyplayer.threading", "ffpyplayer.tools",
+        "ffpyplayer.writer", "ffpyplayer.player.player",
+        "ffpyplayer.player.clock", "ffpyplayer.player.core",
+        "ffpyplayer.player.decoder", "ffpyplayer.player.frame_queue",
+        "ffpyplayer.player.queue",
     ],
     hookspath=hookspath(),
     runtime_hooks=runtime_hooks() + [os.path.join(PKG, "rthook_overlay.py")],
