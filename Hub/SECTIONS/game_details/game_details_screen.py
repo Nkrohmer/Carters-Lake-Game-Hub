@@ -361,6 +361,8 @@ class LakeLoadingOverlay(FloatLayout):
         super().__init__(**kwargs)
         self.started_at = None
         self._timer = None
+        # Track visibility separately: opacity=0 does not disable touch dispatch.
+        self._is_showing = False
         self.opacity = 0
         self.disabled = True
 
@@ -420,6 +422,17 @@ class LakeLoadingOverlay(FloatLayout):
         self.card.add_widget(self.elapsed_label)
         self.add_widget(self.card)
 
+    def on_touch_down(self, touch):
+        # When hidden, let touches pass through to the Game Details screen.
+        # While visible, consume touches so the launch overlay is modal.
+        return bool(self._is_showing)
+
+    def on_touch_move(self, touch):
+        return bool(self._is_showing)
+
+    def on_touch_up(self, touch):
+        return bool(self._is_showing)
+
     def _update_shade(self, *args):
         self.shade.pos = self.pos
         self.shade.size = self.size
@@ -433,6 +446,7 @@ class LakeLoadingOverlay(FloatLayout):
         self.game_label.text = game_name or 'Your game'
         self.elapsed_label.text = 'This may take a moment'
         self.started_at = time.time()
+        self._is_showing = True
         self.opacity = 1
         self.disabled = False
         self.ripple.start()
@@ -451,6 +465,7 @@ class LakeLoadingOverlay(FloatLayout):
             self._timer = None
         self.ripple.stop()
         self.started_at = None
+        self._is_showing = False
         self.opacity = 0
         self.disabled = True
 
