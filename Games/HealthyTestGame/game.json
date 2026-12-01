@@ -1,0 +1,8 @@
+{
+    "name": "Healthy Test Game",
+    "description": "Testing a fully healthy game entry (all files present).",
+    "executable": "HealthyTest.exe",
+    "thumbnail": "Thumbnail.jpg",
+    "order": 99,
+    "hidden": true
+}
