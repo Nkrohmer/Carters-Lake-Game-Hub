@@ -96,8 +96,10 @@ class AdminMenuScreen(Screen):
         analytics_panel.add_widget(self.popular)
         analytics_panel.add_widget(text_label('TOP GAMES / SESSION COUNT', 12, MUTED,
                                                size_hint_y=None, height=dp(24)))
-        self.mini_chart = BoxLayout(orientation='vertical', spacing=dp(8))
+        self.mini_chart = BoxLayout(orientation='vertical', spacing=dp(8), size_hint_y=None)
+        self.mini_chart.bind(minimum_height=self.mini_chart.setter('height'))
         analytics_panel.add_widget(self.mini_chart)
+        analytics_panel.add_widget(Widget())  # spacer keeps chart anchored to top
         analytics_panel.add_widget(action_button('Open Full Analytics  >', self.open_analytics, color=TEAL,
                                                  size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT)))
         self.options.add_widget(analytics_panel)
@@ -177,7 +179,8 @@ class AdminMenuScreen(Screen):
                 row.add_widget(text_label(str(count), 15, TEAL, size_hint_x=.15, bold=True))
                 self.mini_chart.add_widget(row)
             if not ranked:
-                self.mini_chart.add_widget(text_label('No sessions recorded yet. Play a game to start collecting analytics.', 15, MUTED))
+                self.mini_chart.add_widget(text_label('No sessions recorded yet. Play a game to start collecting analytics.', 15, MUTED,
+                                                       size_hint_y=None, height=dp(44)))
             self.overview_status.text = 'Overview refreshed. Analytics totals cover all recorded sessions.'
         except Exception:
             self.overview_status.text = 'Analytics overview could not be refreshed.'
@@ -195,19 +198,18 @@ class AdminMenuScreen(Screen):
             self.library_summary.text = f'{len(shown)} games shown on Home / {hidden} hidden\n{len(games)} valid game entries found'
             self.directory_label.text = 'Games directory:\n' + str(get_games_directory())
             for game in games:
-                row = BoxLayout(spacing=dp(8), padding=(dp(10), dp(6)), size_hint_y=None, height=dp(76))
+                row = BoxLayout(spacing=dp(8), padding=(dp(10), dp(6)), size_hint_y=None, height=dp(56))
                 background(row, PAPER, 10)
-                title = BoxLayout(orientation='vertical', spacing=dp(2))
-                title.add_widget(text_label(game['name'], 15, bold=True, shorten=True, shorten_from='right'))
-                title.add_widget(text_label(Path(game['folder']).name, 11, MUTED, shorten=True, shorten_from='right'))
-                row.add_widget(title)
+                row.add_widget(text_label(game['name'], 15, bold=True, shorten=True, shorten_from='right'))
                 entry = health_entries.get(Path(game['folder']).name)
                 severity = entry_severity(entry) if not report['error'] else 'unknown'
                 status = {'healthy': 'Healthy', 'warning': 'Warning', 'severe': 'Severe issue', 'unknown': 'Not checked'}[severity]
                 shade = FOREST if severity == 'healthy' else WARNING_COLOR if severity == 'warning' else DANGER
                 badge = BoxLayout(size_hint_x=None, width=dp(140), padding=dp(4))
                 background(badge, SURFACE, 8)
-                badge.add_widget(text_label(status, 14, shade, bold=True))
+                status_label = text_label(status, 14, shade, bold=True)
+                status_label.halign = 'center'
+                badge.add_widget(status_label)
                 row.add_widget(badge)
                 row.add_widget(action_button('Show' if game.get('hidden') is True else 'Hide',
                                               lambda b, g=game: self.toggle_game(g),
@@ -215,7 +217,7 @@ class AdminMenuScreen(Screen):
                 self.games_list.add_widget(row)
             if not games:
                 self.games_list.add_widget(text_label('No valid games found. Open Full Settings to check the library.',
-                                                       14, MUTED, size_hint_y=None, height=dp(76)))
+                                                       14, MUTED, size_hint_y=None, height=dp(56)))
         except (OSError, ValueError):
             self.quick_games = {}
             self.library_summary.text = 'Library unavailable. Open Full Settings to check the library.'
