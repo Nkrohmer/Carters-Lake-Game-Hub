@@ -8,8 +8,11 @@ from kivy.uix.textinput import TextInput
 from kivy.uix.popup import Popup
 from kivy.core.window import Window
 from kivy.metrics import dp
+from kivy.graphics import Color, Line, Ellipse
 from kivy.uix.image import Image
 from kivy.uix.gridlayout import GridLayout
+from kivy.uix.relativelayout import RelativeLayout
+from kivy.uix.widget import Widget
 from core.ui_common import (
     RoundedActionButton as Button, background, text_label, action_button,
     PAPER, SURFACE, INK, MUTED, WATER, FOREST, PALE, TEAL, WHITE, DANGER, LOGO_PATH,
@@ -23,6 +26,42 @@ from SECTIONS.leaderboard.leaderboard import saved_scores
 from SECTIONS.settings.arrange_games import ArrangeGamesPopup
 from SECTIONS.settings.kiosk_controls import KioskControlsPopup
 from SECTIONS.leaderboard.leaderboard_screen import LeaderboardSettingsPopup
+
+
+def status_icon_button(kind, color, on_release, size):
+    """Square colored button with a canvas-drawn icon (no font glyphs, so it renders on any kiosk)."""
+    # RelativeLayout: the icon draws in local coordinates, so it always sits centered on the button.
+    holder = RelativeLayout(size_hint_x=None, width=size)
+    holder.add_widget(action_button('', on_release, color=color))
+    icon = Widget()  # no touch handling, so taps fall through to the button below
+    holder.add_widget(icon)
+    with icon.canvas:
+        Color(1, 1, 1, 1)
+        shapes = [Line(width=dp(2.4), cap='round', joint='round') for _ in range(2)]
+        dot = Ellipse()
+
+    def draw(*args):
+        cx, cy = icon.width / 2, icon.height / 2
+        unit = min(icon.width, icon.height) / 2
+        dot.size = (0, 0)
+        for shape in shapes:
+            shape.points = []
+        if kind == 'healthy':
+            shapes[0].points = [cx - unit * .42, cy, cx - unit * .1, cy - unit * .32, cx + unit * .45, cy + unit * .38]
+        elif kind == 'warning':
+            shapes[0].points = [cx, cy + unit * .5, cx + unit * .52, cy - unit * .38,
+                                cx - unit * .52, cy - unit * .38, cx, cy + unit * .5]
+            shapes[1].points = [cx, cy + unit * .2, cx, cy - unit * .08]
+            dot.size = (dp(3.5), dp(3.5))
+            dot.pos = (cx - dp(1.75), cy - unit * .28)
+        else:
+            shapes[0].points = [cx, cy + unit * .42, cx, cy - unit * .05]
+            dot.size = (dp(4.5), dp(4.5))
+            dot.pos = (cx - dp(2.25), cy - unit * .4)
+
+    icon.bind(size=draw)
+    draw()
+    return holder
 
 
 class SettingsScreen(Screen):
@@ -184,19 +223,22 @@ class SettingsScreen(Screen):
         severe = sum(entry_severity(entry) == 'severe' for entry in issues)
         warnings = len(issues) - severe
         self.health_summary.text = f'Needs repair: {severe} / Warnings: {warnings} / Checked: {len(report["entries"])}'
-        if not issues:
-            self.add_health_notice('No issues found' if report['entries'] else 'No games found',
-                                   'File checks passed. This does not test game play.' if report['entries'] else
-                                   'No game folders were detected.', FOREST)
-        # Show blocked games first, while preserving the scanner order within each group.
-        issues.sort(key=lambda entry: entry_severity(entry) != 'severe')
-        for entry in issues[:4]:
-            severe_issue = entry_severity(entry) == 'severe'
-            shade = DANGER if severe_issue else WARNING_COLOR
-            title = ('NEEDS REPAIR - ' if severe_issue else 'WARNING - ') + entry['name']
-            self.health_preview.add_widget(action_button(
-                title, lambda button, folder=entry['folder']: self.open_game_health(folder),
-                color=shade, size_hint_y=None, height=dp(GAME_HEALTH_BUTTON_HEIGHT), font_size=dp(18)))
+        if not report['entries']:
+            self.add_health_notice('No games found', 'No game folders were detected.', FOREST)
+        # List every game; problem games first (severe, warning, healthy), scanner order kept within groups.
+        order = {'severe': 0, 'warning': 1, 'healthy': 2}
+        entries = sorted(report['entries'], key=lambda entry: order.get(entry_severity(entry), 2))
+        for entry in entries:
+            severity = entry_severity(entry)
+            row = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(GAME_HEALTH_BUTTON_HEIGHT))
+            open_health = lambda button, folder=entry['folder']: self.open_game_health(folder)
+            row.add_widget(action_button(entry['name'], open_health, color=WATER, font_size=dp(18)))
+            # Small status box: red "!" = needs repair, orange triangle = warning, green check = healthy.
+            shade = {'severe': DANGER, 'warning': WARNING_COLOR}.get(severity, FOREST)
+            row.add_widget(status_icon_button(
+                'warning' if severity == 'warning' else 'severe' if severity == 'severe' else 'healthy',
+                shade, open_health, dp(GAME_HEALTH_BUTTON_HEIGHT)))
+            self.health_preview.add_widget(row)
 
     def add_health_notice(self, title, message, shade, on_release=None):
         card = BoxLayout(orientation='vertical', padding=dp(12), spacing=dp(8), size_hint_y=None)
