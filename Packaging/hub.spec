@@ -65,14 +65,21 @@ binaries = list(dict.fromkeys(binaries))
 
 kivy_deps = get_deps_all()
 
+# Preview clips: pull in everything ffpyplayer needs (its ffmpeg DLLs, .pyd
+# modules) explicitly instead of relying on hook discovery, which can miss
+# them when the package lives in a different venv than the build env.
+from PyInstaller.utils.hooks import collect_all
+_ff_datas, _ff_binaries, _ff_hidden = collect_all("ffpyplayer")
+
 a = Analysis(
     [os.path.join(HUB, "main.py")],
     pathex=[HUB],
-    binaries=binaries + kivy_deps["binaries"],
-    datas=datas,
-    hiddenimports=kivy_deps["hiddenimports"] + [
+    binaries=binaries + kivy_deps["binaries"] + _ff_binaries,
+    datas=datas + _ff_datas,
+    hiddenimports=kivy_deps["hiddenimports"] + _ff_hidden + [
         "exit_overlay", "tkinter", "tkinter.filedialog",
         "pypdfium2", "reportlab", "PIL", "ffpyplayer",
+        "kivy.core.video.video_ffpyplayer",
     ],
     hookspath=hookspath(),
     runtime_hooks=runtime_hooks() + [os.path.join(PKG, "rthook_overlay.py")],
