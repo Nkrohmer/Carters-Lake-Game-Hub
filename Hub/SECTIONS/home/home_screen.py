@@ -20,7 +20,7 @@ from kivy.uix.image import Image
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.metrics import dp
 
-from SECTIONS.library.game_loader import load_games
+from SECTIONS.library.game_loader import load_games, game_artwork_path
 from core.hub_config import verify_password_entry
 
 import paths
@@ -367,8 +367,8 @@ class HomeScreen(Screen):
         for index, game_info in enumerate(games):
             card = BubblePanel(phase=index * 1.7, orientation='vertical', spacing=dp(10),
                                size_hint_y=None, height=self.game_grid.row_default_height)
-            thumbnail = game_info.get('thumbnail_path', '')
-            if thumbnail and os.path.isfile(thumbnail):
+            thumbnail = game_artwork_path(game_info)
+            if thumbnail:
                 image = ClickableGameImage(source=thumbnail, fit_mode='contain')
                 image.bind(on_release=lambda widget, game=game_info: self.open_game(game))
                 card.add_widget(image)

@@ -3,7 +3,33 @@
 import json
 from pathlib import Path
 
+import paths
 from core.hub_config import get_games_directory
+
+
+def game_artwork_path(game_info, details=False):
+    """Choose existing game artwork, then shared artwork for missing pictures."""
+    keys = ('details_image_path', 'thumbnail_path') if details else ('thumbnail_path',)
+    candidates = [game_info.get(key) for key in keys]
+    candidates.append(paths.DEFAULT_IMAGES_DIR / 'Game Controller Default.jpg')
+    try:
+        candidates.extend(sorted(paths.DEFAULT_IMAGES_DIR.iterdir(),
+                                 key=lambda path: (path.name.casefold(), path.name)))
+    except OSError:
+        pass
+    # The bundled background also gives a new installation a picture when its
+    # optional Default Images folder has no approved artwork yet.
+    candidates.append(paths.TEMP_BACKGROUND)
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            path = Path(candidate)
+            if path.suffix.lower() in {'.png', '.jpg', '.jpeg', '.gif', '.bmp'} and path.is_file():
+                return str(path)
+        except (OSError, ValueError, TypeError):
+            continue
+    return ''
 
 
 def safe_path(folder, relative):

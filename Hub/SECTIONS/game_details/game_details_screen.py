@@ -35,6 +35,7 @@ from kivy.uix.scrollview import ScrollView
 from SECTIONS.game_details.game_details_effects import BubblePanel, BubbleZoomTransition
 from SECTIONS.game_details.profanity_filter import is_name_blocked, display_name
 from SECTIONS.analytics.analytics import save_game_session
+from SECTIONS.library.game_loader import game_artwork_path
 from SECTIONS.leaderboard.leaderboard import prepare_session, session_environment, collect_result, rankings
 
 
@@ -691,12 +692,13 @@ class GameDetailsScreen(Screen):
 
     def show_poster(self):
         """Old details image/GIF; only used when a game has no video."""
-        image_path = (self.current_game or {}).get('details_image_path', '')
-        if image_path and os.path.isfile(image_path):
+        image_path = game_artwork_path(self.current_game or {}, details=True)
+        if image_path:
             self.game_image.source = image_path
             self.game_image.reload()
         else:
             self.game_image.source = ''
+        self.game_image.opacity = 1 if image_path else 0
 
     # --------------------------------------------------------
     # DISPLAY GAME INFORMATION
