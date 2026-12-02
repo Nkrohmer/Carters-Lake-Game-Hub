@@ -49,4 +49,4 @@ This guide covers the few things you need to do as a ranger. The hub runs by its
 
 - Restart the kiosk. The hub starts again by itself.
 - Run the library health check in the Ranger area to find missing game files.
-- Still stuck? Contact: add a contact name and email here.
+
