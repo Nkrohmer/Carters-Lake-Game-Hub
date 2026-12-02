@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import uuid
+from io import BytesIO
 from pathlib import Path
 
 from SECTIONS.library.game_loader import game_folder, safe_path
@@ -16,6 +17,17 @@ IMAGE_EXTENSIONS = {
     ".gif",
     ".bmp",
 }
+
+
+def static_artwork_png(source):
+    """Decode static artwork into a consistent PNG for the Hub to display."""
+    from PIL import Image, ImageOps
+
+    with Image.open(source) as original:
+        image = ImageOps.exif_transpose(original).convert("RGBA")
+        output = BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
 
 
 def read_manifest(folder):
@@ -125,6 +137,14 @@ def update_game(
             with Image.open(source) as image:
                 image.verify()
 
+            # PNG gives the display a consistent pixel format. Keep GIF files
+            # intact so their animation continues to work.
+            png_data = None
+            extension = source.suffix.lower()
+            if extension != ".gif":
+                png_data = static_artwork_png(source)
+                extension = ".png"
+
             # Unique filenames keep original artwork untouched
             # and prevent Kivy from reusing a cached old image.
             relative = (
@@ -132,7 +152,7 @@ def update_game(
                 + key
                 + "_"
                 + uuid.uuid4().hex
-                + source.suffix.lower()
+                + extension
             )
 
             destination = safe_path(folder, relative)
@@ -140,7 +160,10 @@ def update_game(
             with source.open("rb") as incoming:
                 with destination.open("xb") as outgoing:
                     created.append(destination)
-                    shutil.copyfileobj(incoming, outgoing)
+                    if png_data is None:
+                        shutil.copyfileobj(incoming, outgoing)
+                    else:
+                        outgoing.write(png_data)
 
             data[key] = relative
 

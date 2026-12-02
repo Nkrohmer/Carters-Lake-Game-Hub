@@ -1,5 +1,7 @@
 """Full Ranger settings with a themed library and management toolbar."""
 from pathlib import Path
+from io import BytesIO
+from kivy.core.image import Image as CoreImage
 from kivy.uix.screenmanager import Screen
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.scrollview import ScrollView
@@ -21,7 +23,7 @@ from core.ui_common import (
 from core.native_file_dialogs import choose_image_file
 from SECTIONS.library.game_loader import load_games
 from SECTIONS.library.library_health import inspect_library, entry_severity, WARNING_COLOR
-from SECTIONS.library.game_management import update_game, set_hidden, save_order
+from SECTIONS.library.game_management import update_game, set_hidden, save_order, static_artwork_png
 from SECTIONS.leaderboard.leaderboard import saved_scores
 from SECTIONS.settings.arrange_games import ArrangeGamesPopup
 from SECTIONS.settings.kiosk_controls import KioskControlsPopup
@@ -413,7 +415,17 @@ class SettingsScreen(Screen):
             for image, path in ((thumbnail_preview, thumbnail), (details_image, details)):
                 source = str(path) if path and Path(path).is_file() else ''
                 if image.source != source:
-                    image.source = source
+                    try:
+                        image.source = source
+                        if source and Path(source).suffix.lower() != '.gif':
+                            # Load fresh pixels instead of reusing a cached file texture.
+                            png_data = static_artwork_png(source)
+                            image.texture = CoreImage(BytesIO(png_data), ext='png', nocache=True).texture
+                        image.canvas.ask_update()
+                    except (OSError, ValueError) as problem:
+                        image.source = ''
+                        image.texture = None
+                        error.text = 'Could not preview image: ' + str(problem)
         name.bind(text=refresh_preview)
         description.bind(text=refresh_preview)
 
