@@ -6,6 +6,8 @@ from SECTIONS.library.game_loader import load_games
 from SECTIONS.library.game_management import update_game
 from core.native_file_dialogs import choose_directory
 from kivy.core.window import Window
+from kivy.graphics import Color, RoundedRectangle
+from kivy.uix.button import Button as KivyButton
 from kivy.clock import Clock
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -22,6 +24,64 @@ from core.ui_common import (
     background, text_label, action_button, paint_button, RoundedActionButton as Button,
     RANGER_BUTTON_HEIGHT, GAME_HEALTH_BUTTON_HEIGHT,
 )
+
+
+
+KEY_ROWS = [
+    list("1234567890"),
+    list("qwertyuiop"),
+    list("asdfghjkl"),
+    list("zxcvbnm.-_"),
+]
+SHIFT_MAP = {c: c.upper() for c in "qwertyuiopasdfghjklzxcvbnm"}
+SHIFT_MAP.update(dict(zip("1234567890-.", "!@#$%^&*()_,")))
+UNSHIFT_MAP = {v: k for k, v in SHIFT_MAP.items()}
+
+KEYBOARD_CARD = (0.06, 0.15, 0.18, 0.98)
+KEYBOARD_FIELD = (0.04, 0.07, 0.09, 0.98)
+KEYBOARD_KEY = (0.10, 0.22, 0.25, 1)
+KEYBOARD_KEY_DOWN = (0.15, 0.34, 0.36, 1)
+KEYBOARD_KEY_DISABLED = (0.08, 0.14, 0.16, 1)
+KEYBOARD_MUTED = (0.72, 0.86, 0.85, 1)
+KEYBOARD_ACCENT = (0.20, 0.68, 0.66, 1)
+KEYBOARD_ACCENT_DOWN = (0.30, 0.80, 0.78, 1)
+
+
+def add_keyboard_background(widget, color, radius=12):
+    with widget.canvas.before:
+        color_instruction = Color(*color)
+        rectangle = RoundedRectangle(
+            pos=widget.pos, size=widget.size, radius=[dp(radius)]
+        )
+
+    def update(*_):
+        rectangle.pos = widget.pos
+        rectangle.size = widget.size
+
+    widget.bind(pos=update, size=update)
+    return color_instruction
+
+
+class KeyboardKeyButton(KivyButton):
+
+    def __init__(self, accent=False, **kwargs):
+        kwargs.setdefault("background_normal", "")
+        kwargs.setdefault("background_down", "")
+        kwargs.setdefault("background_color", (0, 0, 0, 0))
+        kwargs.setdefault("color", (1, 1, 1, 1))
+        kwargs.setdefault("bold", True)
+        super().__init__(**kwargs)
+        self._normal = KEYBOARD_ACCENT if accent else KEYBOARD_KEY
+        self._pressed = KEYBOARD_ACCENT_DOWN if accent else KEYBOARD_KEY_DOWN
+        self._key_color = add_keyboard_background(self, self._normal)
+        self.bind(
+            on_press=lambda *_: setattr(self._key_color, "rgba", self._pressed),
+            on_release=lambda *_: setattr(self._key_color, "rgba", self._normal),
+            disabled=self._on_disabled,
+        )
+
+    def _on_disabled(self, instance, disabled):
+        self._key_color.rgba = KEYBOARD_KEY_DISABLED if disabled else self._normal
 
 
 def wrapped_label(text, height=65):
@@ -620,36 +680,158 @@ class KioskControlsPopup(Popup):
         Clock.schedule_once(self.perform_refresh, 0)
 
     def password_form(self, button):
-        content = BoxLayout(orientation='vertical', spacing=10, padding=12)
-        background(content, SURFACE)
-        current = wrapped_label(self.current_password_label.text, 70)
-        current.font_size = dp(21)
+        content = BoxLayout(
+            orientation='vertical',
+            spacing=dp(8),
+            padding=(dp(18), dp(14), dp(18), dp(14)),
+        )
+        add_keyboard_background(content, KEYBOARD_CARD, radius=26)
+
+        current = Label(
+            text=self.current_password_label.text,
+            font_size=dp(19),
+            color=KEYBOARD_MUTED,
+            size_hint_y=None,
+            height=dp(48),
+            halign='center',
+            valign='middle',
+        )
+        current.bind(size=lambda widget, size: setattr(widget, 'text_size', size))
         content.add_widget(current)
+
         fields = []
+        field_buttons = []
+        active_field = {'index': 0}
+
         for title in ('New password', 'Confirm new password'):
-            label = wrapped_label(title, 30)
-            label.font_size = dp(18)
+            label = Label(
+                text=title,
+                font_size=dp(17),
+                bold=True,
+                color=KEYBOARD_MUTED,
+                size_hint_y=None,
+                height=dp(24),
+            )
             content.add_widget(label)
-            field = TextInput(password=False, multiline=False, size_hint_y=None, height=dp(60), font_size=dp(22), background_normal='', background_active='', background_color=PALE, foreground_color=INK, cursor_color=WATER)
+
+            field = TextInput(
+                password=False,
+                multiline=False,
+                size_hint_y=None,
+                height=dp(48),
+                font_size=dp(22),
+                background_normal='',
+                background_active='',
+                background_color=KEYBOARD_FIELD,
+                foreground_color=WHITE,
+                cursor_color=KEYBOARD_ACCENT,
+                selection_color=(0.20, 0.68, 0.66, 0.45),
+                padding=(dp(12), dp(10)),
+            )
             fields.append(field)
             content.add_widget(field)
-        content.add_widget(wrapped_label('Use 4-64 characters supported by the Home login keyboard.'))
-        status = wrapped_label('')
-        content.add_widget(status)
-        buttons = BoxLayout(size_hint_y=None, height=dp(RANGER_BUTTON_HEIGHT), spacing=10)
-        popup = Popup(title='Reset / Change Ranger Password', content=content, size_hint=(None, None), size=(min(dp(900), Window.width * .92), min(dp(680), Window.height * .92)), auto_dismiss=False, background='', background_color=WATER, title_color=WHITE, separator_color=TEAL)
 
-        def clear(*args):
+            field.bind(focus=lambda instance, focused, f=field:
+                       active_field.__setitem__('index', fields.index(f))
+                       if focused else None)
+
+        content.add_widget(Label(
+            text='Use 4-64 characters. The keyboard accepts letters, numbers, and symbols.',
+            font_size=dp(13),
+            color=KEYBOARD_MUTED,
+            size_hint_y=None,
+            height=dp(26),
+        ))
+
+        keyboard = BoxLayout(orientation='vertical', spacing=dp(6))
+        key_buttons = []
+        shift_state = {'on': False}
+
+        def type_character(character):
+            field = fields[active_field['index']]
+            if len(field.text) < 64:
+                field.insert_text(character)
+
+        for row_keys in KEY_ROWS:
+            row = BoxLayout(spacing=dp(6), padding=(dp(2), dp(1)))
+            if len(row_keys) == 9:
+                row.padding = (dp(30), dp(1))
+            for key in row_keys:
+                key_button = KeyboardKeyButton(text=key, font_size=dp(23))
+                key_button.bind(on_release=lambda instance: type_character(instance.text))
+                key_buttons.append(key_button)
+                row.add_widget(key_button)
+            keyboard.add_widget(row)
+
+        control_row = BoxLayout(spacing=dp(7))
+        shift_button = KeyboardKeyButton(text='Shift', font_size=dp(15))
+        space_button = KeyboardKeyButton(text='Space', font_size=dp(15), size_hint_x=1.6)
+        delete_button = KeyboardKeyButton(text='Delete', font_size=dp(15))
+        clear_button = KeyboardKeyButton(text='Clear', font_size=dp(15))
+
+        def toggle_shift(*_):
+            shift_state['on'] = not shift_state['on']
+            for key_button in key_buttons:
+                key_button.text = (
+                    SHIFT_MAP.get(key_button.text, key_button.text)
+                    if shift_state['on']
+                    else UNSHIFT_MAP.get(key_button.text, key_button.text)
+                )
+
+        def backspace(*_):
+            field = fields[active_field['index']]
+            field.do_backspace()
+
+        def clear_active(*_):
+            fields[active_field['index']].text = ''
+
+        shift_button.bind(on_release=toggle_shift)
+        space_button.bind(on_release=lambda *_: type_character(' '))
+        delete_button.bind(on_release=backspace)
+        clear_button.bind(on_release=clear_active)
+        for control in (shift_button, space_button, delete_button, clear_button):
+            control_row.add_widget(control)
+        keyboard.add_widget(control_row)
+        content.add_widget(keyboard)
+
+        status = Label(
+            text='',
+            font_size=dp(14),
+            color=KEYBOARD_MUTED,
+            size_hint_y=None,
+            height=dp(28),
+            halign='center',
+            valign='middle',
+        )
+        status.bind(size=lambda widget, size: setattr(widget, 'text_size', size))
+        content.add_widget(status)
+
+        buttons = BoxLayout(size_hint_y=None, height=dp(54), spacing=dp(10))
+        popup = Popup(
+            title='Reset / Change Ranger Password',
+            content=content,
+            size_hint=(None, None),
+            size=(min(dp(1500), Window.width * .98), min(dp(1000), Window.height * .98)),
+            auto_dismiss=False,
+            background='',
+            background_color=WATER,
+            title_color=WHITE,
+            separator_color=TEAL,
+        )
+
+        def clear_fields(*_):
             for field in fields:
                 field.text = ''
-        popup.bind(on_dismiss=clear)
-        popup.bind(on_dismiss=lambda *args: setattr(current, 'text', ''))
+                field.focus = False
+            current.text = ''
+
+        popup.bind(on_dismiss=clear_fields)
+
         cancel = Button(text='Cancel')
-        cancel.bind(on_release=lambda b: popup.dismiss())
-        save = Button(text='Set New Password', font_size=dp(19))
+        cancel.bind(on_release=lambda instance: popup.dismiss())
+        save = Button(text='Set New Password', font_size=dp(18))
 
-        def submit(b):
-
+        def submit(instance):
             def apply():
                 try:
                     # Reuse the credential verified at Ranger login; never store it in a file.
@@ -665,9 +847,14 @@ class KioskControlsPopup(Popup):
                 self.owner.manager.get_screen('home').save_lockout_state(0, 0)
                 popup.dismiss()
                 self.status.text = 'Password changed. Use the new password next time you log in.'
+
             self.owner.confirm('Change the Ranger password now?', apply)
+
         save.bind(on_release=submit)
         buttons.add_widget(cancel)
         buttons.add_widget(save)
         content.add_widget(buttons)
+
+        fields[0].focus = True
         popup.open()
+
