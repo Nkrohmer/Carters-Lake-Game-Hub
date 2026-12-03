@@ -103,7 +103,8 @@ a = Analysis(
     ],
     hookspath=hookspath(),
     runtime_hooks=runtime_hooks() + [os.path.join(PKG, "rthook_overlay.py")],
-    excludes=kivy_deps["excludes"],
+    # numpy is only lazily imported by PIL (fromarray) and Android/picamera camera code; the Hub uses none.
+    excludes=kivy_deps["excludes"] + ["numpy"],
 )
 pyz = PYZ(a.pure)
 exe = EXE(
